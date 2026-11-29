@@ -1,7 +1,7 @@
 #import "CDMusicBrainz.h"
 #import <CommonCrypto/CommonDigest.h>
 
-static NSString *const kCDMusicBrainzAgent = @"CDRipperLegacy/1.4.1 (https://github.com/guhong-gu/cd-ripper)";
+static NSString *const kCDMusicBrainzAgent = @"CDRipperLegacy/1.4.2 (https://github.com/guhong-gu/cd-ripper)";
 
 @interface CDMusicBrainzMatch ()
 @end

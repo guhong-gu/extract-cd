@@ -250,7 +250,7 @@ private struct DiscHeader: View {
                 Spacer(minLength: 6)
 
                 if model.isDemo {
-                    Pill(text: "演示模式", icon: "sparkles", color: Theme.warn)
+                    Pill(text: "演示模式", icon: "opticaldisc", color: Theme.warn)
                     Button("连接真实光驱") { model.exitDemo() }
                         .buttonStyle(.plain)
                         .font(.system(size: 10.5, weight: .medium))
@@ -340,7 +340,7 @@ private struct EmptyDiscView: View {
                 Button {
                     model.loadDemo()
                 } label: {
-                    HStack(spacing: 5) { Icon("sparkles"); Text("打开演示光盘") }
+                    HStack(spacing: 5) { Icon("opticaldisc"); Text("打开演示光盘") }
                 }
             }
 
@@ -395,10 +395,7 @@ private struct RipFooter: View {
                     .frame(height: 29)
                     .background(
                         Capsule(style: .continuous)
-                            .fill(LinearGradient(colors: model.isRipping
-                                                 ? [Theme.danger, Theme.danger.opacity(0.85)]
-                                                 : [Theme.accent, Theme.accent2],
-                                                 startPoint: .leading, endPoint: .trailing))
+                            .fill(model.isRipping ? Theme.danger : Theme.accent)
                     )
                     .shadow(color: (model.isRipping ? Theme.danger : Theme.accent).opacity(0.28),
                             radius: 6, x: 0, y: 2)
@@ -441,11 +438,7 @@ private struct RipFooter: View {
                 .frame(height: 23)
                 .background(
                     RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .fill(selected
-                              ? LinearGradient(colors: [Theme.accent, Theme.accent2],
-                                               startPoint: .top, endPoint: .bottom)
-                              : LinearGradient(colors: [Theme.chip, Theme.chip],
-                                               startPoint: .top, endPoint: .bottom))
+                        .fill(selected ? Theme.accent : Theme.chip)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 6.5, style: .continuous)

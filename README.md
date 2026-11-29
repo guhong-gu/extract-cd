@@ -17,8 +17,8 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `CDRipper-1.4.1-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `CDRipper-1.4.1-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `CDRipper-1.4.2-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `CDRipper-1.4.2-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
@@ -66,10 +66,11 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `CDRipper-1.4.1-arm64.dmg` |
-| Intel | `CDRipper-1.4.1-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `CDRipper-1.4.2-arm64.dmg` |
+| Intel | `CDRipper-1.4.2-x86_64.dmg` |
 
-打开 DMG，把 `CDRipper.app` 拖进 Applications 文件夹即可。DMG 里已放好 Applications 快捷方式。
+打开 DMG，把 `CDRipper.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
+窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。
 - 也可以从源码自行编译，见[从源码构建](#从源码构建)。
 
 ## 快速开始
@@ -110,7 +111,7 @@ Intel / AppKit 版（macOS 10.11+）：
 | MP3 / Ogg / WavPack / TTA 等编码器 | ⏳ 目前使用系统 `afconvert`：AIFF/WAV/FLAC/ALAC/AAC |
 | 批量转换、标签编辑、Cue 分割 | ⏳ 暂未实现 |
 
-> 1.4.1 中，元数据/偏移/文件名模板先在 Apple Silicon 版提供；Intel（AppKit）版当前版本为 1.4.1，
+> 1.4.2 中，元数据/偏移/文件名模板先在 Apple Silicon 版提供；Intel（AppKit）版当前版本为 1.4.2，
 > 功能与 1.3 相同，后续会跟进这三项。
 
 ## 自动更新
@@ -192,8 +193,11 @@ cd cd-ripper
 arm64 用 `swiftc` 编译 `Sources/App`；x86_64 用 `clang -fobjc-arc` 编译 `Sources/Legacy`，
 两者共用 `Sources/CSD` 里的 C 光驱层。
 
-构建脚本会分别编译两个架构的 C 底层（IOKit / CD ioctl）与 Swift 应用，做 ad-hoc 签名，
-再用 `hdiutil` 打成带 Applications 快捷方式的 DMG。
+构建脚本会分别编译两个架构的 C 底层（IOKit / CD ioctl）与 Swift/ObjC 应用，做 ad-hoc 签名。
+打 DMG 时如果安装了 [dmgbuild](https://github.com/dmgbuild/dmgbuild)（`python3 -m pip install --target .build/pylibs dmgbuild`），
+会生成带背景图、图标布局和卷图标的美化 DMG；没有安装则回退为带 Applications 快捷方式的普通 DMG。
+
+美化 DMG 的背景图由 `tools/make_dmg_background.swift` 生成，App 图标由 `tools/make_icon.swift` 生成（石墨 + 银色光盘 + 蓝色点缀）。
 
 重新生成图标：
 

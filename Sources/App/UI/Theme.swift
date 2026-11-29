@@ -4,20 +4,23 @@ import AppKit
 // MARK: - 设计变量
 
 enum Theme {
-    static let accent  = Color(red: 0.35, green: 0.32, blue: 0.94)
-    static let accent2 = Color(red: 0.58, green: 0.28, blue: 0.93)
-    static let mint    = Color(red: 0.15, green: 0.69, blue: 0.58)
-    static let warn    = Color(red: 0.95, green: 0.60, blue: 0.16)
-    static let danger  = Color(red: 0.91, green: 0.29, blue: 0.33)
+    static let accent  = Color(red: 0.18, green: 0.43, blue: 0.93)
+    static let accent2 = Color(red: 0.12, green: 0.31, blue: 0.72)
+    static let mint    = Color(red: 0.18, green: 0.61, blue: 0.52)
+    static let warn    = Color(red: 0.92, green: 0.55, blue: 0.13)
+    static let danger  = Color(red: 0.86, green: 0.24, blue: 0.27)
+    static let graphite = Color(red: 0.16, green: 0.18, blue: 0.21)
+    static let silverLight = Color(red: 0.96, green: 0.965, blue: 0.972)
+    static let silverDark = Color(red: 0.71, green: 0.725, blue: 0.752)
 
     static var windowTop: Color {
-        dynamic(light: NSColor(calibratedRed: 0.973, green: 0.976, blue: 0.993, alpha: 1),
-                dark:  NSColor(calibratedRed: 0.094, green: 0.098, blue: 0.118, alpha: 1))
+        dynamic(light: NSColor(calibratedRed: 0.972, green: 0.973, blue: 0.976, alpha: 1),
+                dark:  NSColor(calibratedRed: 0.098, green: 0.102, blue: 0.110, alpha: 1))
     }
 
     static var windowBottom: Color {
-        dynamic(light: NSColor(calibratedRed: 0.929, green: 0.937, blue: 0.965, alpha: 1),
-                dark:  NSColor(calibratedRed: 0.067, green: 0.071, blue: 0.086, alpha: 1))
+        dynamic(light: NSColor(calibratedRed: 0.930, green: 0.933, blue: 0.940, alpha: 1),
+                dark:  NSColor(calibratedRed: 0.066, green: 0.069, blue: 0.074, alpha: 1))
     }
 
     static var card: Color {
@@ -117,20 +120,23 @@ struct DiscLogo: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(LinearGradient(colors: [Theme.accent, Theme.accent2],
+                .fill(LinearGradient(colors: [Theme.silverLight, Theme.silverDark],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
             Circle()
-                .strokeBorder(Color.white.opacity(0.35), lineWidth: max(1, size * 0.045))
-                .padding(size * 0.17)
+                .strokeBorder(Color.black.opacity(0.10), lineWidth: max(0.6, size * 0.02))
             Circle()
-                .strokeBorder(Color.white.opacity(0.18), lineWidth: max(1, size * 0.03))
-                .padding(size * 0.27)
+                .strokeBorder(Color.black.opacity(0.06), lineWidth: max(0.5, size * 0.016))
+                .padding(size * 0.20)
             Circle()
-                .fill(Color.white.opacity(0.92))
-                .frame(width: size * 0.19, height: size * 0.19)
+                .fill(Theme.graphite)
+                .frame(width: size * 0.30, height: size * 0.30)
+            Circle()
+                .strokeBorder(Theme.accent.opacity(0.85), lineWidth: max(1, size * 0.05))
+                .frame(width: size * 0.34, height: size * 0.34)
+                .padding(size * 0.0)
         }
         .frame(width: size, height: size)
-        .shadow(color: Theme.accent.opacity(0.35), radius: size * 0.22, x: 0, y: size * 0.08)
+        .shadow(color: Color.black.opacity(0.18), radius: size * 0.14, x: 0, y: size * 0.05)
     }
 }
 
@@ -196,8 +202,7 @@ struct RoundedProgressBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.chip)
                 Capsule()
-                    .fill(LinearGradient(colors: [Theme.accent, Theme.accent2],
-                                         startPoint: .leading, endPoint: .trailing))
+                    .fill(Theme.accent)
                     .frame(width: max(0, min(1, value)) * geometry.size.width)
             }
         }

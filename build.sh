@@ -45,18 +45,45 @@ APP_PATH=""
 
 package_dmg() {
     local arch="$1" label="$2" app="$3"
-    local stage="$BUILD/dmg-$arch"
     local out="$DIST/CDRipper-${VERSION}-${arch}.dmg"
 
-    rm -rf "$stage"
-    mkdir -p "$stage"
-    ditto "$app" "$stage/CDRipper.app"
-    ln -s /Applications "$stage/Applications"
-
     rm -f "$out"
-    echo "→ 打包 $out"
-    hdiutil create -quiet -volname "$label" -srcfolder "$stage" \
-        -fs HFS+ -format UDZO -ov "$out"
+
+    # 有 dmgbuild 时生成带背景/图标布局的精美 DMG；否则退回普通 DMG
+    local pythonpath="$ROOT/.build/pylibs"
+    if PYTHONPATH="$pythonpath" python3 -c "import dmgbuild" >/dev/null 2>&1; then
+        local settings="$BUILD/dmg-${arch}.py"
+        cat > "$settings" <<EOF
+appname = "CD 抓轨"
+volume_name = "${label}"
+format = "UDZO"
+files = ["${app}"]
+symlinks = {"Applications": "/Applications"}
+background = "${ROOT}/Support/dmg-background.png"
+icon = "${ROOT}/Support/AppIcon.icns"
+icon_locations = {"CDRipper.app": (160, 200), "Applications": (480, 200)}
+window_rect = ((200, 140), (640, 400))
+default_view = "icon-view"
+show_status_bar = False
+show_tab_view = False
+show_toolbar = False
+show_pathbar = False
+show_sidebar = False
+arrange_by = None
+label_pos = "bottom"
+EOF
+        echo "→ 打包 ${out}（带背景）"
+        PYTHONPATH="$pythonpath" python3 -m dmgbuild -s "$settings" "$label" "$out" >/dev/null
+    else
+        local stage="$BUILD/dmg-$arch"
+        rm -rf "$stage"
+        mkdir -p "$stage"
+        ditto "$app" "$stage/CDRipper.app"
+        ln -s /Applications "$stage/Applications"
+        echo "→ 打包 ${out}（普通布局，安装 dmgbuild 可获得背景）"
+        hdiutil create -quiet -volname "$label" -srcfolder "$stage" \
+            -fs HFS+ -format UDZO -ov "$out"
+    fi
     echo "✓ $out"
 }
 
