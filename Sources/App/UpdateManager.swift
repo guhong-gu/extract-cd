@@ -119,19 +119,18 @@ final class UpdateManager: ObservableObject {
             return
         }
 
-        let zip = release.assets.first { $0.name.lowercased().contains("universal") && $0.name.lowercased().hasSuffix(".zip") }
-            ?? release.assets.first { $0.name.lowercased().hasSuffix(".zip") }
+        let asset = Self.selectAsset(from: release.assets)
 
         let info = UpdateInfo(version: latest,
                               notes: release.body ?? "",
-                              assetName: zip?.name ?? "",
-                              downloadURL: zip.flatMap { URL(string: $0.browser_download_url) },
+                              assetName: asset?.name ?? "",
+                              downloadURL: asset.flatMap { URL(string: $0.browser_download_url) },
                               pageURL: URL(string: release.html_url))
         available = info
         isChecking = false
         lastError = nil
         status = "发现新版本 \(latest)"
-        if manual, zip == nil {
+        if manual, asset == nil {
             status = "发现新版本 \(latest)，但没有可用的安装包"
         }
     }
@@ -196,8 +195,8 @@ final class UpdateManager: ObservableObject {
         downloadTask?.resume()
     }
 
-    /// 用本地 zip 走一遍与线上更新相同的安装流程（自测用）
-    func installLocalZip(at url: URL, version: String) {
+    /// 用本地安装包（dmg/zip）走一遍与线上更新相同的安装流程（自测用）
+    func installLocalArchive(at url: URL, version: String) {
         guard !isInstalling else { return }
         isInstalling = true
         status = "正在从本地安装包更新到 \(version)…"
@@ -280,9 +279,13 @@ final class UpdateManager: ObservableObject {
             .appendingPathComponent("cdripper-update-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
 
-        let result = Shell.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path], timeout: 180)
-        guard result.succeeded else {
-            throw UpdateError.message("解压安装包失败：\(result.output)")
+        if zip.pathExtension.lowercased() == "dmg" {
+            try mountAndCopy(dmg: zip, into: work)
+        } else {
+            let result = Shell.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path], timeout: 180)
+            guard result.succeeded else {
+                throw UpdateError.message("解压安装包失败：\(result.output)")
+            }
         }
 
         guard let app = findApp(in: work) else {
@@ -300,6 +303,27 @@ final class UpdateManager: ObservableObject {
         return app
     }
 
+    private nonisolated static func mountAndCopy(dmg: URL, into work: URL) throws {
+        let mountPoint = work.appendingPathComponent("mnt", isDirectory: true)
+        try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
+
+        let attach = Shell.run("/usr/bin/hdiutil",
+                               ["attach", "-nobrowse", "-readonly", "-mountpoint", mountPoint.path, dmg.path],
+                               timeout: 120)
+        guard attach.succeeded else {
+            throw UpdateError.message("挂载 DMG 失败：\(attach.output)")
+        }
+        defer {
+            _ = Shell.run("/usr/bin/hdiutil", ["detach", mountPoint.path, "-force"], timeout: 60)
+        }
+
+        guard let mountedApp = findApp(in: mountPoint) else {
+            throw UpdateError.message("DMG 中找不到 CDRipper.app")
+        }
+        let copy = work.appendingPathComponent("CDRipper.app")
+        try FileManager.default.copyItem(at: mountedApp, to: copy)
+    }
+
     private nonisolated static func findApp(in directory: URL) -> URL? {
         let enumerator = FileManager.default.enumerator(at: directory,
                                                         includingPropertiesForKeys: [.isDirectoryKey],
@@ -313,6 +337,40 @@ final class UpdateManager: ObservableObject {
     func openReleasePage(_ info: UpdateInfo?) {
         let url = info?.pageURL ?? URL(string: "https://github.com/\(Self.repository)/releases/latest")
         if let url { NSWorkspace.shared.open(url) }
+    }
+
+    // MARK: 架构与资源选择
+
+    nonisolated static var isAppleSilicon: Bool {
+        if let forced = ProcessInfo.processInfo.environment["CDRIPPER_FORCE_ARCH"],
+           !forced.isEmpty {
+            return forced.lowercased().contains("arm")
+        }
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        if sysctlbyname("hw.optional.arm64", &value, &size, nil, 0) == 0 {
+            return value == 1
+        }
+        return false
+    }
+
+    nonisolated static var architectureToken: String {
+        isAppleSilicon ? "arm64" : "x86_64"
+    }
+
+    /// 优先选择与当前架构匹配的 DMG，其次 zip，最后才退回其它资源
+    private nonisolated static func selectAsset(from assets: [GitHubAsset]) -> GitHubAsset? {
+        let token = architectureToken
+        let archAssets = assets.filter { $0.name.lowercased().contains(token) }
+        let pool = archAssets.isEmpty ? assets : archAssets
+
+        func first(where suffix: String, in list: [GitHubAsset]) -> GitHubAsset? {
+            list.first { $0.name.lowercased().hasSuffix(suffix) }
+        }
+        return first(where: ".dmg", in: pool)
+            ?? first(where: ".zip", in: pool)
+            ?? first(where: ".dmg", in: assets)
+            ?? first(where: ".zip", in: assets)
     }
 
     // MARK: 版本工具

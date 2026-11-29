@@ -516,8 +516,8 @@ if launchOptions.installUpdate {
         }
         if let zipPath = launchOptions.installZipPath,
            let version = launchOptions.currentVersionOverride {
-            print("installing local zip \(zipPath) as \(version) into \(Bundle.main.bundleURL.path)")
-            manager.installLocalZip(at: URL(fileURLWithPath: zipPath), version: version)
+            print("installing local package \(zipPath) as \(version) into \(Bundle.main.bundleURL.path)")
+            manager.installLocalArchive(at: URL(fileURLWithPath: zipPath), version: version)
             let deadline = Date().addingTimeInterval(120)
             while Date() < deadline {
                 RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.2))

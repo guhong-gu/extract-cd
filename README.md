@@ -57,9 +57,14 @@ Catalina 上没有 SF Symbols，界面图标会自动降级为文本字形。
 
 ## 下载
 
-- **预编译版**（Universal 2：Apple Silicon / Intel，macOS 10.15 Catalina 或更新）：
-  到 [Releases](https://github.com/guhong-gu/cd-ripper/releases/latest) 下载
-  `CDRipper-1.2.0-universal.zip`，解压后把 `CDRipper.app` 拖进「应用程序」。
+按芯片分别提供 DMG 安装包（[Releases](https://github.com/guhong-gu/cd-ripper/releases/latest)）：
+
+| 你的 Mac | 下载 |
+| --- | --- |
+| Apple Silicon（M1–M4） | `CDRipper-1.2.1-arm64.dmg` |
+| Intel | `CDRipper-1.2.1-x86_64.dmg` |
+
+打开 DMG，把 `CDRipper.app` 拖进 Applications 文件夹即可。DMG 里已放好 Applications 快捷方式。
 - 也可以从源码自行编译，见[从源码构建](#从源码构建)。
 
 ## 快速开始
@@ -88,6 +93,7 @@ Catalina 上没有 SF Symbols，界面图标会自动降级为文本字形。
 ## 自动更新
 
 - 首次启动后会在后台检查一次（每天最多一次），只有发现新版本时才提示，不会自动安装。
+- 会根据当前芯片自动选择对应的 DMG（arm64 / x86_64），不会装错架构。
 - 点击右上角齿轮打开「设置」，可以：
   - 开关「自动检查更新」
   - 手动「检查更新」
@@ -149,12 +155,18 @@ $BIN --selftest-volume /tmp/out2                    # 无光驱自检：卷读�
 ```bash
 git clone https://github.com/guhong-gu/cd-ripper.git
 cd cd-ripper
-./build.sh
-# 产物：dist/CDRipper.app
+
+./build.sh            # 同时构建两个 DMG
+./build.sh arm64      # 只构建 Apple Silicon
+./build.sh x86_64     # 只构建 Intel
+
+# 产物：
+# dist/CDRipper-<版本>-arm64.dmg
+# dist/CDRipper-<版本>-x86_64.dmg
 ```
 
-构建脚本会编译 C 底层（IOKit / CD ioctl）、Swift 应用，拷贝 `Info.plist` 与图标，
-并做一次 ad-hoc 签名。
+构建脚本会分别编译两个架构的 C 底层（IOKit / CD ioctl）与 Swift 应用，做 ad-hoc 签名，
+再用 `hdiutil` 打成带 Applications 快捷方式的 DMG。
 
 重新生成图标：
 
@@ -179,7 +191,7 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
 
 ```
 .
-├── build.sh                    # 一键构建
+├── build.sh                    # 一键构建（两个架构的 DMG）
 ├── Sources/
 │   ├── CSD/                    # C 底层：光驱枚举、TOC、倍速、音频读数
 │   │   ├── cd_drive.h
