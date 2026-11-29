@@ -18,6 +18,7 @@ struct LaunchOptions {
     var installZipPath: String? = nil
     var currentVersionOverride: String? = nil
     var snapshotSettings = false
+    var checkUpdateJSON: String? = nil
     var format: OutputFormat = .flac
 }
 
@@ -43,6 +44,12 @@ func parseArguments(_ arguments: [String]) -> LaunchOptions {
             options.versionTest = true
         case "--check-update":
             options.checkUpdate = true
+        case "--check-update-json":
+            if index + 1 < arguments.count {
+                options.checkUpdateJSON = arguments[index + 1]
+                options.checkUpdate = true
+                index += 1
+            }
         case "--install-update":
             options.installUpdate = true
         case "--install-update-from":
@@ -547,7 +554,11 @@ if launchOptions.checkUpdate {
     var exitCode: Int32 = 0
     MainActor.assumeIsolated {
         let manager = UpdateManager(versionOverride: launchOptions.currentVersionOverride)
-        manager.check(manual: true)
+        if let jsonPath = launchOptions.checkUpdateJSON {
+            manager.checkFromJSON(path: jsonPath, manual: true)
+        } else {
+            manager.check(manual: true)
+        }
         let deadline = Date().addingTimeInterval(30)
         while manager.isChecking && Date() < deadline {
             RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))

@@ -83,8 +83,14 @@ final class UpdateManager: ObservableObject {
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("CDRipper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
-        session.dataTask(with: request) { [weak self] data, _, error in
+        session.dataTask(with: request) { [weak self] data, response, error in
             guard let self else { return }
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                DispatchQueue.main.async {
+                    self.finish(status: "检查更新失败：HTTP \(http.statusCode)", manual: manual)
+                }
+                return
+            }
             if let error {
                 DispatchQueue.main.async {
                     self.finish(status: "检查更新失败：\(error.localizedDescription)", manual: manual)
@@ -103,7 +109,7 @@ final class UpdateManager: ObservableObject {
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.finish(status: "解析更新信息失败", manual: manual)
+                    self.finish(status: "解析更新信息失败：\(error.localizedDescription)", manual: manual)
                 }
             }
         }.resume()
@@ -142,6 +148,20 @@ final class UpdateManager: ObservableObject {
         }
         if !manual, !text.hasPrefix("发现新版本") {
             /* 自动检查静默失败，不打断用户 */
+        }
+    }
+
+    /// 用本地保存的 GitHub 响应做一次解析（自测用）
+    func checkFromJSON(path: String, manual: Bool) {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else {
+            status = "无法读取 JSON 文件"
+            return
+        }
+        do {
+            let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+            handle(release: release, manual: manual)
+        } catch {
+            status = "解析 JSON 失败：\(error.localizedDescription)"
         }
     }
 
