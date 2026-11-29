@@ -1,0 +1,441 @@
+import AppKit
+import SwiftUI
+
+// MARK: - 启动参数
+
+struct LaunchOptions {
+    var demo = false
+    var snapshotPath: String? = nil
+    var probe = false
+    var appearance: String? = nil
+    var selfTestPath: String? = nil
+    var selfTestVolume = false
+    var hardwareTest = false
+    var tocTest = false
+    var format: OutputFormat = .flac
+}
+
+func parseArguments(_ arguments: [String]) -> LaunchOptions {
+    var options = LaunchOptions()
+    var index = 1
+    while index < arguments.count {
+        switch arguments[index] {
+        case "--demo":
+            options.demo = true
+        case "--snapshot":
+            if index + 1 < arguments.count {
+                options.snapshotPath = arguments[index + 1]
+                index += 1
+            }
+        case "--probe":
+            options.probe = true
+        case "--hwtest":
+            options.hardwareTest = true
+        case "--toc-test":
+            options.tocTest = true
+        case "--appearance":
+            if index + 1 < arguments.count {
+                options.appearance = arguments[index + 1]
+                index += 1
+            }
+        case "--format":
+            if index + 1 < arguments.count, let value = OutputFormat(rawValue: arguments[index + 1]) {
+                options.format = value
+                index += 1
+            }
+        case "--selftest":
+            if index + 1 < arguments.count {
+                options.selfTestPath = arguments[index + 1]
+                options.selfTestVolume = false
+                index += 1
+            }
+        case "--selftest-volume":
+            if index + 1 < arguments.count {
+                options.selfTestPath = arguments[index + 1]
+                options.selfTestVolume = true
+                index += 1
+            }
+        default:
+            break
+        }
+        index += 1
+    }
+    return options
+}
+
+// MARK: - 命令行探测
+
+enum Probe {
+    static func run() {
+        let snapshot = DiscScanner.scan()
+        print("drives: \(snapshot.drives.count)")
+        for drive in snapshot.drives {
+            print("  [\(drive.index)] \(drive.displayName) bsd=\(drive.bsd.isEmpty ? "-" : drive.bsd) media=\(drive.hasMedia)")
+        }
+        print("mounts: \(snapshot.mounts.count)")
+        for mount in snapshot.mounts {
+            print("  \(mount.mountPath) device=\(mount.device) name=\(mount.volumeName)")
+        }
+        if let disc = snapshot.disc {
+            print("disc: \(disc.name) tracks=\(disc.tracks.count) duration=\(disc.totalDurationText) source=\(disc.source)")
+            for track in disc.tracks.prefix(5) {
+                print("  \(track.number). \(track.title) [\(track.durationText)] audio=\(track.isAudio)")
+            }
+        } else {
+            print("disc: none")
+        }
+    }
+}
+
+// MARK: - TOC 解析自检
+
+enum TOCSelfTest {
+    static func run() -> Int32 {
+        /* 构造一段 CDTOC：2 条轨道（音频 + 数据）+ lead-out */
+        var data = [UInt8](repeating: 0, count: 4 + 3 * 11)
+        data[0] = 0
+        data[1] = UInt8(data.count - 2)   // 大端长度（不含自身）
+        data[2] = 1
+        data[3] = 2
+
+        func descriptor(_ offset: Int, point: UInt8, control: UInt8,
+                        minute: UInt8, second: UInt8, frame: UInt8) {
+            data[offset] = 0
+            data[offset + 1] = 0x10 | control   // adr = 1, control = audio/data 标志
+            data[offset + 2] = 1                // tno
+            data[offset + 3] = point
+            data[offset + 4] = minute
+            data[offset + 5] = second
+            data[offset + 6] = frame
+            data[offset + 7] = 0
+        }
+
+        descriptor(4,  point: 1,    control: 0, minute: 0, second: 2,  frame: 0)
+        descriptor(15, point: 2,    control: 4, minute: 0, second: 12, frame: 0)
+        descriptor(26, point: 0xA2, control: 0, minute: 0, second: 22, frame: 0)
+
+        var toc = cd_toc()
+        let status = data.withUnsafeBufferPointer { buffer in
+            cd_parse_toc(buffer.baseAddress, buffer.count, &toc)
+        }
+        guard status == CD_OK else {
+            print("TOC TEST FAILED: status=\(status) \(String(cString: cd_last_error()))")
+            return 1
+        }
+
+        let count = Int(cd_toc_count(&toc))
+        var failures: [String] = []
+        if count != 2 { failures.append("轨道数 = \(count)，期望 2") }
+        if Int(cd_toc_leadout(&toc)) != 1500 { failures.append("lead-out = \(cd_toc_leadout(&toc))，期望 1500") }
+
+        if count >= 1 {
+            let start = Int(cd_toc_start(&toc, 0))
+            let end = Int(cd_toc_end(&toc, 0))
+            if start != 0 { failures.append("轨道 1 起点 = \(start)，期望 0") }
+            if end != 749 { failures.append("轨道 1 终点 = \(end)，期望 749") }
+            if cd_toc_is_audio(&toc, 0) != 1 { failures.append("轨道 1 应为音频轨") }
+        }
+        if count >= 2 {
+            let start = Int(cd_toc_start(&toc, 1))
+            let end = Int(cd_toc_end(&toc, 1))
+            if start != 750 { failures.append("轨道 2 起点 = \(start)，期望 750") }
+            if end != 1499 { failures.append("轨道 2 终点 = \(end)，期望 1499") }
+            if cd_toc_is_audio(&toc, 1) != 0 { failures.append("轨道 2 应为数据轨") }
+        }
+
+        if failures.isEmpty {
+            print("TOC TEST OK: 2 条轨道，lead-out 1500")
+            return 0
+        }
+        for failure in failures { print("TOC TEST FAILED: \(failure)") }
+        return 1
+    }
+}
+
+// MARK: - 自检（不需要真实光驱）
+
+enum SelfTest {
+    static func run(directory: String, volume: Bool, format: OutputFormat) -> Int32 {
+        let output = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+
+        let disc = DemoData.disc()
+        var testDisc = disc
+        var mount: MountedAudioCD? = nil
+
+        if volume {
+            let sourceDirectory = output.appendingPathComponent("source", isDirectory: true)
+            try? FileManager.default.createDirectory(at: sourceDirectory, withIntermediateDirectories: true)
+
+            var tracks: [Track] = []
+            for track in disc.tracks {
+                let base = String(format: "Track %02d", track.number)
+                let wav = sourceDirectory.appendingPathComponent(base + ".wav")
+                let aiff = sourceDirectory.appendingPathComponent(base + ".aiff")
+                do {
+                    try DemoData.writeTone(to: wav, seconds: min(3, max(2, track.duration)), baseFrequency: 174 + Double(track.number) * 7)
+                    try Encoder.transcode(source: wav, to: aiff, format: .aiff)
+                    try? FileManager.default.removeItem(at: wav)
+                } catch {
+                    print("SELFTEST SETUP FAILED: \(error.localizedDescription)")
+                    return 2
+                }
+                var copy = track
+                copy.sourceURL = aiff
+                tracks.append(copy)
+            }
+            testDisc.tracks = tracks
+            testDisc.mountPath = sourceDirectory.path
+            testDisc.source = .mounted
+            mount = MountedAudioCD(mountPath: sourceDirectory.path,
+                                   device: "/dev/disk99",
+                                   volumeName: "Selftest CD")
+        }
+
+        let plan = RipPlan(disc: testDisc,
+                           tracks: testDisc.tracks,
+                           album: "Self Test Album",
+                           artist: "CD Ripper",
+                           outputDirectory: output,
+                           format: format,
+                           speedMultiple: 4,
+                           engine: volume ? .volume : .auto,
+                           drive: nil,
+                           driveName: "自检光驱",
+                           mount: mount,
+                           makeCue: true,
+                           makeLog: true,
+                           isDemo: !volume)
+
+        let semaphore = DispatchSemaphore(value: 0)
+        var exitCode: Int32 = 0
+
+        Task {
+            let emit: (RipUpdate) -> Void = { update in
+                switch update {
+                case .log(let level, let text):
+                    print("[\(level)] \(text)")
+                case .overall(let value):
+                    if value >= 0.999 { print("overall: done") }
+                default:
+                    break
+                }
+            }
+            let runner = RipRunner(plan: plan, emit: emit)
+            do {
+                let report = try await runner.run()
+                print("SELFTEST OK tracks=\(report.tracks.count) engine=\(report.engineName) speed=\(report.speedLabel)")
+                for artifact in report.tracks {
+                    print("  \(artifact.url.lastPathComponent)  \(artifact.fileBytes) bytes  sha1=\(artifact.pcmSHA1.prefix(16))")
+                }
+                let contents = (try? FileManager.default.contentsOfDirectory(atPath: output.path)) ?? []
+                print("OUTPUT: \(contents.sorted().joined(separator: ", "))")
+            } catch {
+                print("SELFTEST FAILED: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)")
+                exitCode = 1
+            }
+            semaphore.signal()
+        }
+
+        while semaphore.wait(timeout: .now() + 0.1) == .timedOut {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
+        return exitCode
+    }
+}
+
+// MARK: - 应用
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let options: LaunchOptions
+    let model = AppModel()
+    var window: NSWindow?
+
+    init(options: LaunchOptions) {
+        self.options = options
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        installMenu()
+
+        if options.demo {
+            model.loadDemo()
+        }
+
+        let root = ContentView().environmentObject(model)
+        let hosting = NSHostingView(rootView: root)
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 764),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered,
+                              defer: false)
+        window.title = "CD 抓轨"
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovableByWindowBackground = true
+        window.minSize = NSSize(width: 1080, height: 700)
+        window.contentView = hosting
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.window = window
+
+        if let path = options.snapshotPath {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                self.captureSnapshot(to: path)
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    private func captureSnapshot(to path: String) {
+        guard let window, let contentView = window.contentView else { return }
+        let target = contentView.superview ?? contentView
+        target.layoutSubtreeIfNeeded()
+        let bounds = target.bounds
+        guard let rep = target.bitmapImageRepForCachingDisplay(in: bounds) else {
+            print("snapshot: 无法创建位图")
+            return
+        }
+        target.cacheDisplay(in: bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:]) else {
+            print("snapshot: 无法编码 PNG")
+            return
+        }
+        do {
+            try data.write(to: URL(fileURLWithPath: path))
+            print("snapshot: \(path) \(rep.pixelsWide)x\(rep.pixelsHigh)")
+        } catch {
+            print("snapshot 失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: 菜单
+
+    private func installMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu(title: "CD 抓轨")
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        appMenu.addItem(withTitle: "关于 CD 抓轨",
+                        action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+                        keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "隐藏 CD 抓轨", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        let hideOthers = NSMenuItem(title: "隐藏其他",
+                                    action: #selector(NSApplication.hideOtherApplications(_:)),
+                                    keyEquivalent: "h")
+        hideOthers.keyEquivalentModifierMask = [.command, .option]
+        appMenu.addItem(hideOthers)
+        appMenu.addItem(withTitle: "显示全部",
+                        action: #selector(NSApplication.unhideAllApplications(_:)),
+                        keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "退出 CD 抓轨", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let fileItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "文件")
+        fileItem.submenu = fileMenu
+        mainMenu.addItem(fileItem)
+
+        let chooseFolder = NSMenuItem(title: "选择输出文件夹…", action: #selector(chooseOutputFolder), keyEquivalent: "o")
+        chooseFolder.target = self
+        fileMenu.addItem(chooseFolder)
+
+        let reveal = NSMenuItem(title: "打开输出文件夹", action: #selector(revealOutputFolder), keyEquivalent: "r")
+        reveal.target = self
+        fileMenu.addItem(reveal)
+
+        fileMenu.addItem(.separator())
+
+        let toggleLog = NSMenuItem(title: "显示抓取日志", action: #selector(toggleLog), keyEquivalent: "l")
+        toggleLog.target = self
+        fileMenu.addItem(toggleLog)
+
+        let diagnostics = NSMenuItem(title: "硬件诊断", action: #selector(runDiagnostics), keyEquivalent: "t")
+        diagnostics.target = self
+        fileMenu.addItem(diagnostics)
+
+        let demo = NSMenuItem(title: "打开演示光盘", action: #selector(loadDemo), keyEquivalent: "d")
+        demo.target = self
+        fileMenu.addItem(demo)
+
+        fileMenu.addItem(.separator())
+        let refresh = NSMenuItem(title: "刷新光盘", action: #selector(refreshDisc), keyEquivalent: "R")
+        refresh.target = self
+        fileMenu.addItem(refresh)
+
+        let editItem = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        editItem.submenu = editMenu
+        mainMenu.addItem(editItem)
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        editMenu.addItem(withTitle: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "窗口")
+        windowItem.submenu = windowMenu
+        mainMenu.addItem(windowItem)
+        windowMenu.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowMenu.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
+    }
+
+    @objc private func chooseOutputFolder() { model.chooseOutputDirectory() }
+    @objc private func revealOutputFolder() { model.revealOutputFolder() }
+    @objc private func toggleLog() { model.showLog.toggle() }
+    @objc private func loadDemo() { model.loadDemo() }
+    @objc private func refreshDisc() { model.refresh(force: true) }
+    @objc private func runDiagnostics() { model.runHardwareDiagnostics() }
+}
+
+// MARK: - 入口
+
+let launchOptions = parseArguments(CommandLine.arguments)
+
+if launchOptions.probe {
+    Probe.run()
+    exit(0)
+}
+
+if launchOptions.tocTest {
+    exit(TOCSelfTest.run())
+}
+
+if launchOptions.hardwareTest {
+    HardwareDiagnostics.run { line in print(line) }
+    exit(0)
+}
+
+if let path = launchOptions.selfTestPath {
+    let code = SelfTest.run(directory: path, volume: launchOptions.selfTestVolume, format: launchOptions.format)
+    exit(code)
+}
+
+/* 顶层代码运行在主线程，这里显式进入 MainActor 上下文 */
+MainActor.assumeIsolated {
+    let application = NSApplication.shared
+    if let appearance = launchOptions.appearance {
+        application.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+    }
+    application.setActivationPolicy(.regular)
+    let delegate = AppDelegate(options: launchOptions)
+    application.delegate = delegate
+    application.run()
+}

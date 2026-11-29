@@ -1,0 +1,469 @@
+import Foundation
+import AppKit
+import Combine
+
+struct Banner: Identifiable, Equatable {
+    enum Kind: Equatable { case error, warning, success, info }
+    let id = UUID()
+    let kind: Kind
+    let text: String
+}
+
+@MainActor
+final class AppModel: ObservableObject {
+
+    // MARK: 数据
+    @Published var drives: [Drive] = []
+    @Published var disc: Disc?
+    @Published var mount: MountedAudioCD?
+    @Published var selectedDriveIndex: Int = 0
+
+    // MARK: 元数据
+    @Published var album: String = ""
+    @Published var artist: String = ""
+
+    // MARK: 设置
+    @Published var selectedTracks: Set<Int> = []
+    @Published var format: OutputFormat = .flac
+    @Published var speedMultiple: Int = 8
+    @Published var engine: EngineKind = .auto
+    @Published var makeCue: Bool = true
+    @Published var makeLog: Bool = true
+    @Published var outputDirectory: URL
+
+    // MARK: 运行状态
+    @Published var isRipping = false
+    @Published var isScanning = false
+    @Published var overallProgress: Double = 0
+    @Published var trackProgress: [Int: Double] = [:]
+    @Published var trackStates: [Int: TrackRunState] = [:]
+    @Published var statusText: String = ""
+    @Published var logs: [LogEntry] = []
+    @Published var isDemo = false
+    @Published var discIsNonAudio = false
+    @Published var banner: Banner?
+    @Published var showLog = false
+    @Published var lastOutput: URL?
+
+    private var ripTask: Task<Void, Never>?
+    private var pollTimer: Timer?
+    private var lastDiscSignature: String = ""
+
+    let appVersion = "1.0.0"
+
+    init() {
+        let defaults = UserDefaults.standard
+        let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
+        outputDirectory = music.appendingPathComponent("CD 抓轨", isDirectory: true)
+
+        if let saved = defaults.string(forKey: "outputDirectory") {
+            outputDirectory = URL(fileURLWithPath: saved, isDirectory: true)
+        }
+        if let raw = defaults.string(forKey: "format"), let value = OutputFormat(rawValue: raw) {
+            format = value
+        }
+        if defaults.object(forKey: "speed") != nil {
+            speedMultiple = defaults.integer(forKey: "speed")
+        }
+        if let raw = defaults.string(forKey: "engine"), let value = EngineKind(rawValue: raw) {
+            engine = value
+        }
+        if defaults.object(forKey: "makeCue") != nil {
+            makeCue = defaults.bool(forKey: "makeCue")
+        }
+        if defaults.object(forKey: "makeLog") != nil {
+            makeLog = defaults.bool(forKey: "makeLog")
+        }
+
+        startPolling()
+        refresh(force: true)
+    }
+
+    deinit {
+        pollTimer?.invalidate()
+    }
+
+    // MARK: - 扫描
+
+    private func startPolling() {
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                guard !self.isRipping, !self.isDemo, !self.isScanning else { return }
+                self.refresh(force: false)
+            }
+        }
+    }
+
+    func refresh(force: Bool = false) {
+        if isDemo && force {
+            exitDemo()
+            return
+        }
+        guard !isScanning, !isRipping, !isDemo else { return }
+        isScanning = true
+        Task.detached(priority: .userInitiated) {
+            let snapshot = DiscScanner.scan()
+            await MainActor.run {
+                self.apply(snapshot: snapshot, force: force)
+                self.isScanning = false
+            }
+        }
+    }
+
+    private func apply(snapshot: ScanSnapshot, force: Bool) {
+        drives = snapshot.drives
+        mount = snapshot.mounts.first
+
+        /* 选中挂载光盘所在的光驱；否则保留当前选择 */
+        if let bsd = snapshot.mounts.first?.bsd,
+           let matched = drives.first(where: { $0.bsd == bsd }) {
+            selectedDriveIndex = matched.index
+        } else if !drives.contains(where: { $0.index == selectedDriveIndex }) {
+            selectedDriveIndex = drives.first(where: { $0.hasMedia })?.index ?? drives.first?.index ?? 0
+        }
+
+        if let newDisc = snapshot.disc {
+            let isNew = newDisc.signature != lastDiscSignature
+            if isNew {
+                lastDiscSignature = newDisc.signature
+                disc = newDisc
+                discIsNonAudio = false
+                album = newDisc.name == "音频 CD" ? "" : newDisc.name
+                artist = ""
+                selectedTracks = Set(newDisc.tracks.filter(\.isAudio).map(\.number))
+                trackStates = [:]
+                trackProgress = [:]
+                overallProgress = 0
+                statusText = ""
+                log(.info, "检测到音频光盘：\(newDisc.tracks.count) 首曲目，总时长 \(newDisc.totalDurationText)")
+                if force, let mount = snapshot.mounts.first {
+                    log(.info, "挂载点：\(mount.mountPath)（\(mount.device)）")
+                }
+            }
+        } else {
+            let hasMedia = drives.contains(where: { $0.hasMedia })
+            guard disc != nil || discIsNonAudio != hasMedia else { return }
+
+            disc = nil
+            lastDiscSignature = ""
+            album = ""
+            artist = ""
+            selectedTracks = []
+            trackStates = [:]
+            trackProgress = [:]
+            overallProgress = 0
+            discIsNonAudio = hasMedia
+
+            if hasMedia {
+                statusText = "检测到光盘，但没有音频轨"
+                log(.warning, "检测到光盘，但没有可抓取的音频轨（可能是数据 CD）")
+            } else {
+                statusText = "等待光盘…"
+                log(.info, "光盘已取出")
+            }
+        }
+    }
+
+    // MARK: - 光盘操作
+
+    func selectDrive(_ index: Int) {
+        selectedDriveIndex = index
+        refresh(force: true)
+    }
+
+    func eject() {
+        guard !isRipping else { return }
+        let bsd = mount?.bsd ?? drives.first(where: { $0.index == selectedDriveIndex })?.bsd
+        let path = mount?.mountPath
+        log(.info, "正在弹出光盘…")
+        Task.detached(priority: .userInitiated) {
+            let ok = DiscMounter.eject(bsd: bsd, mountPath: path)
+            await MainActor.run {
+                self.log(ok ? .success : .warning, ok ? "已弹出光盘" : "弹出失败，请手动取出")
+                if ok { self.disc = nil; self.lastDiscSignature = ""; self.selectedTracks = [] }
+                self.refresh(force: true)
+            }
+        }
+    }
+
+    func revealOutputFolder() {
+        let url = lastOutput ?? outputDirectory
+        NSWorkspace.shared.open(url)
+    }
+
+    func chooseOutputDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "选择"
+        panel.message = "选择抓轨输出文件夹"
+        panel.directoryURL = outputDirectory
+        if panel.runModal() == .OK, let url = panel.url {
+            outputDirectory = url
+            persist()
+        }
+    }
+
+    // MARK: - 曲目
+
+    func allAudioTracksSelected() -> Bool {
+        guard let disc else { return false }
+        let audio = disc.tracks.filter(\.isAudio)
+        return !audio.isEmpty && audio.allSatisfy { selectedTracks.contains($0.number) }
+    }
+
+    func setAllTracks(selected: Bool) {
+        guard let disc else { return }
+        if selected {
+            selectedTracks = Set(disc.tracks.filter(\.isAudio).map(\.number))
+        } else {
+            selectedTracks = []
+        }
+    }
+
+    func toggleTrack(_ number: Int) {
+        if selectedTracks.contains(number) {
+            selectedTracks.remove(number)
+        } else {
+            selectedTracks.insert(number)
+        }
+    }
+
+    func setTitle(_ title: String, for number: Int) {
+        guard var disc, let index = disc.tracks.firstIndex(where: { $0.number == number }) else { return }
+        disc.tracks[index].title = title
+        self.disc = disc
+    }
+
+    var selectedTrackList: [Track] {
+        guard let disc else { return [] }
+        return disc.tracks.filter { $0.isAudio && selectedTracks.contains($0.number) }
+    }
+
+    // MARK: - 抓取
+
+    func startRip() {
+        guard !isRipping else { return }
+        guard let disc else {
+            banner = Banner(kind: .warning, text: "还没有检测到音频光盘")
+            return
+        }
+        let tracks = selectedTrackList
+        guard !tracks.isEmpty else {
+            banner = Banner(kind: .warning, text: "请至少选择一首曲目")
+            return
+        }
+
+        let drive = drives.first(where: { $0.index == selectedDriveIndex }) ?? drives.first
+        if !isDemo, drive == nil {
+            banner = Banner(kind: .warning, text: "没有可用的光驱")
+            return
+        }
+        if !isDemo, engine == .volume, mount == nil {
+            banner = Banner(kind: .warning, text: "当前没有挂载音频卷，请改用“直接访问光驱”或自动模式")
+            return
+        }
+
+        trackStates = [:]
+        trackProgress = [:]
+        overallProgress = 0
+        isRipping = true
+        showLog = true
+        banner = nil
+        statusText = "准备抓取…"
+        logs.removeAll()
+
+        let plan = RipPlan(disc: disc,
+                           tracks: tracks,
+                           album: album.isEmpty ? disc.name : album,
+                           artist: artist,
+                           outputDirectory: outputDirectory,
+                           format: format,
+                           speedMultiple: speedMultiple,
+                           engine: engine,
+                           drive: isDemo ? nil : drive,
+                           driveName: isDemo ? "演示光驱" : (drive?.displayName ?? "未知光驱"),
+                           mount: isDemo ? nil : mount,
+                           makeCue: makeCue,
+                           makeLog: makeLog,
+                           isDemo: isDemo)
+
+        log(.info, "开始抓取 \(tracks.count) 首曲目 · \(format.title) · 倍速 \(SpeedPreset.label(for: speedMultiple))")
+        log(.info, "输出目录：\(outputDirectory.path)")
+
+        ripTask = Task.detached(priority: .userInitiated) { [self] in
+            let emit: (RipUpdate) -> Void = { update in
+                Task { @MainActor in self.apply(update) }
+            }
+            let runner = RipRunner(plan: plan, emit: emit)
+            do {
+                let report = try await runner.run()
+                await MainActor.run { self.finish(report: report, directory: plan.outputDirectory) }
+            } catch is CancellationError {
+                await MainActor.run { self.finishCancelled() }
+            } catch {
+                await MainActor.run { self.finishFailed(error) }
+            }
+        }
+    }
+
+    func cancelRip() {
+        guard isRipping else { return }
+        log(.warning, "正在取消…")
+        statusText = "正在取消…"
+        ripTask?.cancel()
+    }
+
+    private func finish(report: RipReport, directory: URL) {
+        isRipping = false
+        overallProgress = 1
+        statusText = "抓取完成"
+        lastOutput = directory
+        let total = report.tracks.reduce(Int64(0)) { $0 + $1.fileBytes }
+        banner = Banner(kind: .success,
+                        text: "已完成 \(report.tracks.count) 首曲目（\(Fmt.bytes(total))），保存在 \(directory.lastPathComponent)")
+        log(.success, "全部完成：\(report.tracks.count) 首曲目，\(Fmt.bytes(total))")
+    }
+
+    private func finishCancelled() {
+        isRipping = false
+        statusText = "已取消"
+        overallProgress = 0
+        banner = Banner(kind: .warning, text: "抓取已取消，未完成的临时文件已清理")
+        log(.warning, "抓取已取消")
+    }
+
+    private func finishFailed(_ error: Error) {
+        isRipping = false
+        statusText = "抓取失败"
+        let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        banner = Banner(kind: .error, text: message)
+        log(.error, message)
+    }
+
+    // MARK: - 更新处理
+
+    func apply(_ update: RipUpdate) {
+        switch update {
+        case .log(let level, let text):
+            log(level, text)
+        case .trackProgress(let number, let progress):
+            trackProgress[number] = max(0, min(1, progress))
+        case .trackState(let number, let state):
+            trackStates[number] = state
+        case .overall(let progress):
+            overallProgress = max(0, min(1, progress))
+        case .status(let text):
+            statusText = text
+        }
+    }
+
+    func log(_ level: LogEntry.Level, _ text: String) {
+        logs.append(LogEntry(level: level, text: text))
+        if logs.count > 800 { logs.removeFirst(logs.count - 800) }
+    }
+
+    // MARK: - 诊断
+
+    func runHardwareDiagnostics() {
+        guard !isRipping else { return }
+        showLog = true
+        banner = Banner(kind: .info, text: "正在进行硬件诊断，结果见下方日志")
+        log(.info, "开始硬件诊断…")
+        Task.detached(priority: .userInitiated) { [self] in
+            HardwareDiagnostics.run { line in
+                Task { @MainActor in self.log(.info, line) }
+            }
+            await MainActor.run { self.log(.success, "硬件诊断结束") }
+        }
+    }
+
+    // MARK: - 演示
+
+    func loadDemo() {
+        isDemo = true
+        drives = [Drive(index: 0, vendor: "Apple", product: "SuperDrive（演示）",
+                        revision: "1.0", bsd: "disk8", hasMedia: true)]
+        mount = nil
+        selectedDriveIndex = 0
+
+        let demo = DemoData.disc()
+        disc = demo
+        lastDiscSignature = demo.signature
+        album = demo.name
+        artist = "CD Ripper Demo"
+        selectedTracks = Set(demo.tracks.map(\.number))
+        trackStates = [:]
+        trackProgress = [:]
+        overallProgress = 0
+        statusText = "演示模式：界面体验用"
+        logs.removeAll()
+        log(.info, "已加载演示光盘（\(demo.tracks.count) 首曲目），抓取结果为模拟音频")
+    }
+
+    func exitDemo() {
+        isDemo = false
+        disc = nil
+        drives = []
+        mount = nil
+        album = ""
+        artist = ""
+        selectedTracks = []
+        statusText = ""
+        lastDiscSignature = ""
+        refresh(force: true)
+    }
+
+    // MARK: - 设置持久化
+
+    func persist() {
+        let defaults = UserDefaults.standard
+        defaults.set(outputDirectory.path, forKey: "outputDirectory")
+        defaults.set(format.rawValue, forKey: "format")
+        defaults.set(speedMultiple, forKey: "speed")
+        defaults.set(engine.rawValue, forKey: "engine")
+        defaults.set(makeCue, forKey: "makeCue")
+        defaults.set(makeLog, forKey: "makeLog")
+    }
+
+    // MARK: - 派生
+
+    var engineBadge: String {
+        if isDemo { return "演示模式" }
+        switch engine {
+        case .auto:   return mount != nil ? "自动 · 卷读取" : "自动 · 直接访问"
+        case .volume: return "系统卷读取"
+        case .direct: return "直接访问光驱"
+        }
+    }
+
+    var speedDescription: String {
+        if isDemo { return "演示模式下不模拟真实倍速" }
+        switch engine {
+        case .volume:
+            return speedMultiple == 0
+                ? "不限制传输速度"
+                : "以传输限速实现：约 \(speedMultiple * 176) KB/s"
+        case .direct:
+            return speedMultiple == 0
+                ? "使用光驱最大转速"
+                : "通过 DKIOCCDSETSPEED 设置光驱转速：约 \(speedMultiple * 176) KB/s"
+        case .auto:
+            return mount != nil
+                ? "当前为卷读取，倍速以传输限速实现"
+                : "当前为直接访问，倍速控制光驱转速"
+        }
+    }
+
+    var outputPathDisplay: String {
+        var path = outputDirectory.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        if path.hasPrefix(home) {
+            path = "~" + path.dropFirst(home.count)
+        }
+        return path
+    }
+}

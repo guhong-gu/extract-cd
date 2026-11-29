@@ -1,0 +1,216 @@
+# CD 抓轨 · CD Ripper for macOS
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/macOS-14%2B-black)
+[![Build](https://github.com/guhong-gu/cd-ripper/actions/workflows/build.yml/badge.svg)](https://github.com/guhong-gu/cd-ripper/actions/workflows/build.yml)
+
+一个原生 macOS 抓轨小工具：自动识别连接的光驱与音频 CD，列出曲目，按需选择倍速，
+把音轨抓成 AIFF / WAV / FLAC / ALAC / AAC，并可同时生成 CUE 索引与抓轨日志。
+
+界面用 SwiftUI，抓取层直接和光驱打交道：读 TOC、读 2352 字节的 CD-DA 扇区、
+设置光驱读取倍速。全程本地运行，不联网、不上传任何数据。
+
+![界面预览](docs/ui-light.png)
+
+---
+
+## 功能
+
+- **自动识别光驱与光盘**：启动后每 2.5 秒轮询一次，插入 CD 即自动列出曲目。
+- **双抓取引擎**
+  - `系统卷读取`：读取 macOS 挂载的 `cddafs` 卷（Finder 里能看到的那些 AIFF 音轨），稳定、免权限。
+  - `直接访问光驱`：直接打开 `/dev/rdiskN`，用 CD 专用 ioctl 按 2352 字节读取音轨，
+    并可通过 `DKIOCCDSETSPEED` 真正调整光驱转速；不需要卸载光盘。
+  - `自动选择`：优先用系统卷；没有挂载时自动切到直读。
+- **可调倍速**：1× / 2× / 4× / 8× / 16× / 24× / 32× / 48× / 最大。
+  - 直读模式下通过 ioctl 设置光驱真实转速；若光驱拒绝该命令，自动退回“传输限速”，行为一致。
+  - 卷模式下以传输限速实现（约 `倍速 × 176 KB/s`），同样能明显降低读盘噪音与速度。
+- **抓取纠错**：读取失败时自动缩小读取块重试；单扇区仍失败时补静音并在日志中记录。
+- **多种输出格式**（全部使用 macOS 原生 `afconvert` 编码器，无需安装 ffmpeg）
+  AIFF · WAV · FLAC 无损 · ALAC 无损 · AAC 256k
+- **元数据与整理**
+  - 双击/直接编辑专辑、艺术家、每首曲目名；文件名按 `NN - 曲名.ext` 生成。
+  - 可选生成 `.cue` 索引与 `.log` 抓轨日志（引擎、倍速、时长、每首 PCM SHA1、重读次数）。
+- **演示模式**：没有光驱也能完整体验界面与抓取流程（输出为 12 秒模拟音频）。
+- **硬件诊断**：菜单「文件 → 硬件诊断」（或 `--hwtest`）会打印光驱、TOC、倍速读写、
+  音频读取的检测结果，方便排查“为什么没识别到光驱”。
+
+深色外观：
+
+![深色界面](docs/ui-dark.png)
+
+![空状态](docs/ui-empty.png)
+
+---
+
+## 下载
+
+- **预编译版**（Apple Silicon，macOS 14+）：到 [Releases](https://github.com/guhong-gu/cd-ripper/releases/latest)
+  下载 `CDRipper-1.0.0-arm64.zip`，解压后把 `CDRipper.app` 拖进「应用程序」。
+- 也可以从源码自行编译，见[从源码构建](#从源码构建)。
+
+## 快速开始
+
+1. 打开 `CDRipper.app`（双击，或右键 → 打开）。
+   因为是 ad-hoc 签名，从网络下载的副本首次打开时系统可能提示“无法验证开发者”，
+   在 Finder 里右键 → 打开 即可。
+2. 连接光驱，放入音乐 CD，等待左侧出现光盘与曲目列表。
+3. 在底部选择倍速、在左侧选择输出格式与目标文件夹。
+4. 勾选曲目（默认全选），点「开始抓取」。
+
+默认输出位置：`~/Music/CD 抓轨`。
+
+### 关于倍速
+
+| 引擎 | 倍速的实现方式 | 说明 |
+| --- | --- | --- |
+| 直接访问光驱 | `DKIOCCDSETSPEED` 设置光驱转速 | 真正的硬件限速；驱动不接受时自动改为传输限速 |
+| 系统卷读取 | 按目标速率节流复制 | 1× ≈ 176 KB/s，拖慢整体读取，降低噪音 |
+
+> 1× 抓一张 60 分钟 CD 大约需要 60 分钟；16× 通常几分钟即可。老光驱或划痕盘建议 4×～8×，
+> 既能降低噪音，也更容易一次读对。
+
+---
+
+## 硬件诊断
+
+菜单「文件 → 硬件诊断」会把结果写进抓轨日志，内容包括：
+
+- 检测到的光驱型号、BSD 节点（如 `disk4`）、是否有光盘
+- 是否能打开 `/dev/rdiskN`
+- TOC 读取结果（每轨 LBA、时长、音频/数据）
+- 依次尝试 4× / 8× / 16× / 最大 并回读光驱报告的速度
+- 从第一首音频轨读取 4 个扇区，确认数据是否正常
+
+命令行等价用法：
+
+```bash
+./dist/CDRipper.app/Contents/MacOS/CDRipper --hwtest
+```
+
+如果这里显示「未检测到光驱」，而系统中确实有光驱，请先确认光驱在
+「系统信息 → USB / SATA」中可见，或换一根线/接口再试。
+
+---
+
+## 命令行参数
+
+```bash
+BIN=./dist/CDRipper.app/Contents/MacOS/CDRipper
+
+$BIN --probe                 # 打印光驱 / 挂载 / 光盘信息后退出
+$BIN --hwtest                # 硬件诊断
+$BIN --toc-test              # 用合成数据校验 TOC 解析
+$BIN --demo                  # 启动即加载演示光盘
+$BIN --snapshot out.png --demo --appearance light   # 渲染一张界面截图
+$BIN --selftest /tmp/out --format flac              # 无光驱自检：演示引擎，检查编码/CUE/日志
+$BIN --selftest-volume /tmp/out2                    # 无光驱自检：卷读取引擎
+```
+
+`--selftest*` 会在目标目录生成音频与 CUE/日志，用于验证整条流水线是否正常。
+
+---
+
+## 从源码构建
+
+需要 macOS 14+ 与 Xcode 命令行工具（`xcrun swiftc`、`clang`、`afconvert`、`iconutil`）。
+
+```bash
+git clone https://github.com/guhong-gu/cd-ripper.git
+cd cd-ripper
+./build.sh
+# 产物：dist/CDRipper.app
+```
+
+构建脚本会编译 C 底层（IOKit / CD ioctl）、Swift 应用，拷贝 `Info.plist` 与图标，
+并做一次 ad-hoc 签名。
+
+重新生成图标：
+
+```bash
+swift -module-cache-path .build/modulecache \
+      -Xcc -fmodules-cache-path=.build/modulecache \
+      tools/make_icon.swift .build/icon/icon_1024.png
+
+# 1024 PNG → .iconset → .icns
+mkdir -p .build/AppIcon.iconset
+for pair in "16 16x16" "32 16x16@2x" "32 32x32" "64 32x32@2x" \
+            "128 128x128" "256 128x128@2x" "256 256x256" "512 256x256@2x" \
+            "512 512x512" "1024 512x512@2x"; do
+    set -- $pair
+    sips -z "$1" "$1" .build/icon/icon_1024.png \
+         --out ".build/AppIcon.iconset/icon_$2.png" >/dev/null
+done
+iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
+```
+
+### 目录结构
+
+```
+.
+├── build.sh                    # 一键构建
+├── Sources/
+│   ├── CSD/                    # C 底层：光驱枚举、TOC、倍速、音频读数
+│   │   ├── cd_drive.h
+│   │   └── cd_drive.c
+│   └── App/                    # Swift / SwiftUI
+│       ├── main.swift          # 入口、菜单、快照、CLI
+│       ├── AppModel.swift      # 界面状态与动作
+│       ├── Scanner.swift       # 光驱 / cddafs 挂载 / CD-Text
+│       ├── Hardware.swift      # C 接口封装、进程调用、弹出光盘
+│       ├── Ripper.swift        # 抓取引擎（直读 / 卷 / 演示）
+│       ├── Encoder.swift       # afconvert、SHA1、CUE/LOG
+│       ├── Diagnostics.swift   # 硬件诊断
+│       ├── Models.swift        # 数据模型
+│       ├── DemoData.swift      # 演示光盘
+│       └── UI/                 # 界面
+├── Support/Info.plist
+├── tools/make_icon.swift
+├── .github/workflows/build.yml # CI：构建 + 自检
+└── docs/                       # 截图
+```
+
+---
+
+## 技术说明
+
+- **识别光盘**：枚举 IOKit 中的 `IOCompactDiscServices` / `IODVDServices`，通过子节点
+  `IOMedia` 取得 BSD 名（如 `disk4`）；音频 CD 还会以 `cddafs` 挂载在 `/Volumes/...`，
+  通过 `getmntinfo` 识别并读取 AIFF 音轨。
+- **读 TOC**：读取 `IOCDMedia` 的 `"TOC"` 属性（`CDTOC` 结构，含 A0/A1/A2 描述符），
+  把 M:S:F 转成 LBA，得到每轨起始扇区与时长；控制位 bit2 用于区分音频轨/数据轨。
+- **读音频**：`/dev/rdiskN` 上的 `DKIOCCDREAD`，`sectorType = kCDSectorTypeCDDA`、
+  `sectorArea = kCDSectorAreaUser`，每扇区 2352 字节；CD 音频为大端 16bit，写入 WAV 时转换为小端。
+- **倍速**：`DKIOCCDSETSPEED`（参数按 KB/s，1× = 176 KB/s），失败时尝试按“倍速”单位再设一次，
+  仍失败则由上层用传输限速兜底。
+- **编码**：`afconvert`（AudioToolbox），无损格式均为 44.1kHz / 16bit / 立体声。
+- **校验**：抓取时同时计算 PCM 的 SHA1（卷模式从 AIFF 的 `SSND` 块中提取 PCM），写入日志。
+
+---
+
+## 已知限制
+
+- 只处理**音频 CD**（CD-DA）；纯数据 CD 会提示“这张光盘没有音频轨”。
+- 未实现 AccurateRip 校验、读取偏移校正（read offset）和 C2 逐字节错误位图；
+  直读路径通过 ioctl 读取，错误以重试和补静音处理，日志中会如实记录。
+- 曲目名优先使用 CD-Text（系统提供时），其次从挂载的音轨文件名推断；
+  没有接入 MusicBrainz 等在线元数据服务。
+- 需要 macOS 14 及以上；当前构建为 Apple Silicon（arm64）。Intel 机型可在
+  `build.sh` 中把 `-target` 改为 `x86_64-apple-macos14.0` 后重新编译。
+- 部分把光驱设置为“忽略”的光盘不会出现在 Finder，但直读模式依然可用。
+
+---
+
+## 反馈与贡献
+
+欢迎提 [Issue](https://github.com/guhong-gu/cd-ripper/issues) 反馈光驱型号、macOS 版本和诊断日志
+（菜单「文件 → 硬件诊断」）；也欢迎 Pull Request。
+提交前建议先跑一遍 `./build.sh`、`--toc-test` 和 `--selftest`。
+
+---
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
+
+仅用于抓取自己拥有合法使用权的音乐光盘。

@@ -1,0 +1,36 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build & self-test
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcrun swiftc --version
+          clang --version | head -1
+
+      - name: Build app
+        run: ./build.sh
+
+      - name: TOC parser self-test
+        run: ./dist/CDRipper.app/Contents/MacOS/CDRipper --toc-test
+
+      - name: Rip pipeline self-test (demo engine)
+        run: ./dist/CDRipper.app/Contents/MacOS/CDRipper --selftest "$RUNNER_TEMP/selftest" --format flac
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: CDRipper.app
+          path: dist/CDRipper.app
+          if-no-files-found: error
