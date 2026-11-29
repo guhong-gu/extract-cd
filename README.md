@@ -2,7 +2,6 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/macOS-14%2B-black)
-[![Build](https://github.com/guhong-gu/cd-ripper/actions/workflows/build.yml/badge.svg)](https://github.com/guhong-gu/cd-ripper/actions/workflows/build.yml)
 
 一个原生 macOS 抓轨小工具：自动识别连接的光驱与音频 CD，列出曲目，按需选择倍速，
 把音轨抓成 AIFF / WAV / FLAC / ALAC / AAC，并可同时生成 CUE 索引与抓轨日志。
@@ -115,6 +114,8 @@ $BIN --selftest-volume /tmp/out2                    # 无光驱自检：卷读�
 
 需要 macOS 14+ 与 Xcode 命令行工具（`xcrun swiftc`、`clang`、`afconvert`、`iconutil`）。
 
+> 仓库暂未启用 CI：GitHub 托管的 macOS runner 需要付费额度，请在本地构建。
+
 ```bash
 git clone https://github.com/guhong-gu/cd-ripper.git
 cd cd-ripper
@@ -166,7 +167,6 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
 │       └── UI/                 # 界面
 ├── Support/Info.plist
 ├── tools/make_icon.swift
-├── .github/workflows/build.yml # CI：构建 + 自检
 └── docs/                       # 截图
 ```
 

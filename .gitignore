@@ -12,6 +12,7 @@ dist/
 
 # 本地测试输出
 .selftest/
+.ghcache/
 
 # Xcode
 *.xcodeproj/xcuserdata/
