@@ -17,7 +17,7 @@
     NSMenu *mainMenu = [[NSMenu alloc] init];
 
     NSMenuItem *appItem = [[NSMenuItem alloc] init];
-    NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"CD 抓轨"];
+    NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"Extract CD"];
     appItem.submenu = appMenu;
     [mainMenu addItem:appItem];
 
@@ -34,14 +34,14 @@
     [appMenu addItem:check];
     [appMenu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem *about = [[NSMenuItem alloc] initWithTitle:@"关于 CD 抓轨"
+    NSMenuItem *about = [[NSMenuItem alloc] initWithTitle:@"关于 Extract CD"
                                                    action:@selector(orderFrontStandardAboutPanel:)
                                             keyEquivalent:@""];
     about.target = NSApp;
     [appMenu addItem:about];
     [appMenu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"退出 CD 抓轨"
+    NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"退出 Extract CD"
                                                   action:@selector(terminate:)
                                            keyEquivalent:@"q"];
     quit.target = NSApp;

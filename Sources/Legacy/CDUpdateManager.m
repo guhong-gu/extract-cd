@@ -2,7 +2,7 @@
 #import <AppKit/AppKit.h>
 #import <sys/sysctl.h>
 
-static NSString *const kCDUpdateRepository = @"guhong-gu/cd-ripper";
+static NSString *const kCDUpdateRepository = @"guhong-gu/extract-cd";
 
 @interface CDUpdateManager () <NSURLSessionDownloadDelegate, NSURLSessionTaskDelegate>
 @property (nonatomic, readwrite) NSString *status;

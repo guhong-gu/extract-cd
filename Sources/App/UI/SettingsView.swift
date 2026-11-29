@@ -32,7 +32,7 @@ struct SettingsView: View {
         HStack(spacing: 10) {
             DiscLogo(size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text("CD 抓轨")
+                Text("Extract CD")
                     .font(.system(size: 14, weight: .semibold))
                 Text("版本 \(updates.currentVersion) · Apple Silicon 版")
                     .font(.system(size: 10))

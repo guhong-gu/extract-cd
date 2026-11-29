@@ -34,7 +34,7 @@ struct ContentView: View {
             DiscLogo(size: 24)
 
             VStack(alignment: .leading, spacing: 0) {
-                Text("CD 抓轨")
+                Text("Extract CD")
                     .font(.system(size: 13.5, weight: .semibold))
                 Text("v\(model.appVersion) · 双引擎 · 可调倍速")
                     .font(.system(size: 9.5))

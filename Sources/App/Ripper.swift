@@ -603,7 +603,7 @@ final class RipRunner {
     }
 
     private func writeSidecars(_ report: RipReport) throws {
-        let base = Encoder.safeFileName(plan.album.isEmpty ? "CD 抓轨" : plan.album)
+        let base = Encoder.safeFileName(plan.album.isEmpty ? "Extract CD" : plan.album)
         if plan.makeCue {
             let url = Encoder.uniqueURL(plan.outputDirectory.appendingPathComponent(base + ".cue"))
             try Encoder.writeCue(report: report, to: url)

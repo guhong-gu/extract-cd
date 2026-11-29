@@ -5,7 +5,7 @@
 #
 set -u
 
-APP="/Applications/CD 抓轨 (CDRipper).app"
+APP="/Applications/Extract CD.app"
 LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 CONSOLE_USER="$(stat -f%Su /dev/console)"
 

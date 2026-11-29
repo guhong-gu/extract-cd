@@ -17,7 +17,7 @@ struct UpdateInfo: Equatable {
 @MainActor
 final class UpdateManager: ObservableObject {
 
-    static let repository = "guhong-gu/cd-ripper"
+    static let repository = "guhong-gu/extract-cd"
 
     @Published var isChecking = false
     @Published var isInstalling = false
@@ -82,7 +82,7 @@ final class UpdateManager: ObservableObject {
 
         var request = URLRequest(url: url)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("CDRipper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("ExtractCD/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
         session.dataTask(with: request) { [weak self] data, response, error in
             guard let self else { return }

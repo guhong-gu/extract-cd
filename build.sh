@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# 构建 CD 抓轨的两个安装包
+# 构建 Extract CD 的两个安装包
 #   arm64  : SwiftUI 版（macOS 11.0+）
 #   x86_64 : Objective-C / AppKit 兼容版（macOS 10.11+）
 #
@@ -45,8 +45,8 @@ APP_PATH=""
 
 package_dmg() {
     local arch="$1" label="$2" app="$3"
-    local out="$DIST/CDRipper-${VERSION}-${arch}.dmg"
-    local display="CD 抓轨 (CDRipper)"
+    local out="$DIST/ExtractCD-${VERSION}-${arch}.dmg"
+    local display="Extract CD"
     local pkg="$BUILD/pkg-$arch"
 
     rm -f "$out"
@@ -61,7 +61,7 @@ package_dmg() {
     if PYTHONPATH="$pythonpath" python3 -c "import dmgbuild" >/dev/null 2>&1; then
         local settings="$BUILD/dmg-${arch}.py"
         cat > "$settings" <<EOF
-appname = "CD 抓轨"
+appname = "Extract CD"
 volume_name = "${label}"
 format = "UDZO"
 files = ["${app}"]
@@ -97,11 +97,11 @@ EOF
 build_pkg() {
     local arch="$1" app="$2"
     local payload="$BUILD/pkg-root-$arch"
-    local out="$DIST/CDRipper-${VERSION}-${arch}.pkg"
+    local out="$DIST/ExtractCD-${VERSION}-${arch}.pkg"
 
     rm -rf "$payload" "$out"
     mkdir -p "$payload/Applications"
-    ditto "$app" "$payload/Applications/CD 抓轨 (CDRipper).app"
+    ditto "$app" "$payload/Applications/Extract CD.app"
 
     echo "→ 生成安装包 ${out}"
     pkgbuild --root "$payload" \
@@ -138,8 +138,7 @@ build_arm64() {
     cp "$ROOT/Support/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns" 2>/dev/null || true
     codesign --force --sign - "$app" >/dev/null 2>&1 || echo "（ad-hoc 签名失败，可忽略）"
     APP_PATH="$app"
-    package_dmg arm64 "CD 抓轨 $VERSION (Apple Silicon)" "$app"
-    build_pkg arm64 "$app"
+    package_dmg arm64 "Extract CD $VERSION (Apple Silicon)" "$app"
 }
 
 build_x86_64() {
@@ -164,8 +163,7 @@ build_x86_64() {
     cp "$ROOT/Support/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns" 2>/dev/null || true
     codesign --force --sign - "$app" >/dev/null 2>&1 || echo "（ad-hoc 签名失败，可忽略）"
     APP_PATH="$app"
-    package_dmg x86_64 "CD 抓轨 $VERSION (Intel)" "$app"
-    build_pkg x86_64 "$app"
+    package_dmg x86_64 "Extract CD $VERSION (Intel)" "$app"
 }
 
 case "$MODE" in

@@ -732,11 +732,11 @@
 - (void)writeSidecars {
     if (self.artifacts.count == 0) return;
     CDRipRequest *request = self.request;
-    NSString *base = CDSafeFileName(request.album.length ? request.album : @"CD 抓轨");
+    NSString *base = CDSafeFileName(request.album.length ? request.album : @"Extract CD");
 
     if (request.makeCue) {
         NSMutableString *cue = [NSMutableString string];
-        [cue appendFormat:@"REM 由 CD 抓轨生成\n"];
+        [cue appendFormat:@"REM 由 Extract CD生成\n"];
         [cue appendFormat:@"TITLE \"%@\"\n", request.album.length ? request.album : @"CD"];
         [cue appendFormat:@"PERFORMER \"%@\"\n", request.artist ?: @""];
         for (CDRipArtifact *artifact in self.artifacts) {
@@ -753,7 +753,7 @@
 
     if (request.makeLog) {
         NSMutableString *log = [NSMutableString string];
-        [log appendString:@"CD 抓轨日志\n"];
+        [log appendString:@"Extract CD日志\n"];
         [log appendString:@"============================================================\n"];
         [log appendFormat:@"专辑        : %@\n", request.album];
         [log appendFormat:@"艺术家      : %@\n", request.artist.length ? request.artist : @"未知"];

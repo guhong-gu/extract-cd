@@ -58,14 +58,14 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.4"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.0"
     }
 
     init() {
         let defaults = UserDefaults.standard
         let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
-        outputDirectory = music.appendingPathComponent("CD 抓轨", isDirectory: true)
+        outputDirectory = music.appendingPathComponent("Extract CD", isDirectory: true)
 
         if let saved = defaults.string(forKey: "outputDirectory") {
             outputDirectory = URL(fileURLWithPath: saved, isDirectory: true)

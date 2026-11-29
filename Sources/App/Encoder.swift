@@ -176,7 +176,7 @@ enum Encoder {
 
     static func writeCue(report: RipReport, to url: URL) throws {
         var lines: [String] = []
-        lines.append("REM 由 CD 抓轨生成 \(Fmt.clock(report.finishedAt))")
+        lines.append("REM 由 Extract CD生成 \(Fmt.clock(report.finishedAt))")
         lines.append("REM 引擎：\(report.engineName)")
         lines.append("REM 倍速：\(report.speedLabel)")
         lines.append("TITLE \"\(cueEscape(report.album))\"")
@@ -200,7 +200,7 @@ enum Encoder {
         let failures = report.tracks.filter { $0.c2Errors > 0 }.count
 
         var lines: [String] = []
-        lines.append("CD 抓轨日志")
+        lines.append("Extract CD日志")
         lines.append("============================================================")
         lines.append("专辑        : \(report.album)")
         lines.append("艺术家      : \(report.artist.isEmpty ? "未知" : report.artist)")

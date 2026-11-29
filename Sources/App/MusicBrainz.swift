@@ -30,7 +30,7 @@ enum MusicBrainzError: LocalizedError {
 
 enum MusicBrainz {
 
-    static let userAgent = "CDRipper/1.4.4 (https://github.com/guhong-gu/cd-ripper)"
+    static let userAgent = "ExtractCD/1.5.0 (https://github.com/guhong-gu/extract-cd)"
 
     // MARK: Disc ID
 

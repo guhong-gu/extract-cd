@@ -58,7 +58,7 @@
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSString *music = [NSSearchPathForDirectoriesInDomains(NSMusicDirectory, NSUserDomainMask, YES) firstObject];
     _outputPath = [defaults stringForKey:@"outputDirectory"];
-    if (!_outputPath.length) _outputPath = [music stringByAppendingPathComponent:@"CD 抓轨"];
+    if (!_outputPath.length) _outputPath = [music stringByAppendingPathComponent:@"Extract CD"];
     _format = (CDRipFormat)[defaults integerForKey:@"legacyFormat"];
     _engine = (CDRipEngine)[defaults integerForKey:@"legacyEngine"];
     _speedMultiple = 8;
@@ -101,7 +101,7 @@
                                                        NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                                backing:NSBackingStoreBuffered
                                                  defer:NO];
-    self.window.title = @"CD 抓轨（Intel）";
+    self.window.title = @"Extract CD（Intel）";
     self.window.minSize = NSMakeSize(960, 640);
     self.window.contentView = [[CDFlippedView alloc] initWithFrame:rect];
     self.window.backgroundColor = [NSColor windowBackgroundColor];
@@ -119,7 +119,7 @@
     topBar.layer.backgroundColor = [NSColor underPageBackgroundColor].CGColor;
     [root addSubview:topBar];
 
-    NSTextField *brand = [self label:@"CD 抓轨" frame:NSMakeRect(18, 10, 200, 20)
+    NSTextField *brand = [self label:@"Extract CD" frame:NSMakeRect(18, 10, 200, 20)
                                 size:15 weight:NSFontWeightSemibold color:[NSColor labelColor]];
     [topBar addSubview:brand];
     NSTextField *sub = [self label:[NSString stringWithFormat:@"v%@ · AppKit 兼容版", self.versionString]
@@ -1016,7 +1016,7 @@
         x += 116;
     }
 
-    NSTextField *tip = [self label:@"更新源：github.com/guhong-gu/cd-ripper · 只使用 HTTPS，不上传数据"
+    NSTextField *tip = [self label:@"更新源：github.com/guhong-gu/extract-cd · 只使用 HTTPS，不上传数据"
                              frame:NSMakeRect(18, 344, 460, 16) size:9 color:[NSColor tertiaryLabelColor]];
     [sheet addSubview:tip];
 
@@ -1096,7 +1096,7 @@
 
 - (void)about:(id)sender {
     NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = @"CD 抓轨（Intel 兼容版）";
+    alert.messageText = @"Extract CD（Intel 兼容版）";
     alert.informativeText = [NSString stringWithFormat:@"版本 %@\n基于 AppKit，支持 macOS 10.11–最新。\nMIT License", self.versionString];
     [alert beginSheetModalForWindow:self.window completionHandler:nil];
 }

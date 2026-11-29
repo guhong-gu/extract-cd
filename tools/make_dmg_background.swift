@@ -39,7 +39,7 @@ border.lineWidth = 1
 border.stroke()
 
 // 标题
-let title = "CD 抓轨" as NSString
+let title = "Extract CD" as NSString
 let titleAttrs: [NSAttributedString.Key: Any] = [
     .font: NSFont.systemFont(ofSize: 22, weight: .semibold),
     .foregroundColor: color(0.11, 0.12, 0.14)

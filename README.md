@@ -1,4 +1,4 @@
-# CD 抓轨 · CD Ripper for macOS
+# Extract CD · 原生 macOS Extract CD
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/macOS-10.15%2B-black)
@@ -17,8 +17,8 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `CDRipper-1.4.4-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `CDRipper-1.4.4-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.5.0-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.5.0-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
@@ -62,17 +62,14 @@ Intel / AppKit 版（macOS 10.11+）：
 
 ## 下载
 
-按芯片分别提供 DMG 安装包（[Releases](https://github.com/guhong-gu/cd-ripper/releases/latest)）：
+按芯片分别提供 DMG 安装包（[Releases](https://github.com/guhong-gu/extract-cd/releases/latest)）：
 
-| 你的 Mac | 推荐安装包 | 也可以 |
-| --- | --- | --- |
-| Apple Silicon（M1–M4） | `CDRipper-1.4.4-arm64.pkg` | `CDRipper-1.4.4-arm64.dmg` |
-| Intel | `CDRipper-1.4.4-x86_64.pkg` | `CDRipper-1.4.4-x86_64.dmg` |
+| 你的 Mac | 下载 |
+| --- | --- |
+| Apple Silicon（M1–M4） | `ExtractCD-1.5.0-arm64.dmg` |
+| Intel | `ExtractCD-1.5.0-x86_64.dmg` |
 
-> **PKG** 安装时会自动注册 Launch Services / Spotlight，装完立刻能搜到；**DMG** 拖入后需要先手动打开一次。
-> 如果 DMG 装完 Spotlight 里没有，双击 PKG 覆盖安装即可。
-
-打开 DMG，把 `CD 抓轨 (CDRipper).app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
+打开 DMG，把 `Extract CD.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
 窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。
 - 也可以从源码自行编译，见[从源码构建](#从源码构建)。
 
@@ -85,7 +82,7 @@ Intel / AppKit 版（macOS 10.11+）：
 3. 在底部选择倍速、在左侧选择输出格式与目标文件夹。
 4. 勾选曲目（默认全选），点「开始抓取」。
 
-默认输出位置：`~/Music/CD 抓轨`。
+默认输出位置：`~/Music/Extract CD`。
 
 ### 关于倍速
 
@@ -114,19 +111,19 @@ Intel / AppKit 版（macOS 10.11+）：
 | MP3 / Ogg / WavPack / TTA 等编码器 | ⏳ 目前使用系统 `afconvert`：AIFF/WAV/FLAC/ALAC/AAC |
 | 批量转换、标签编辑、Cue 分割 | ⏳ 暂未实现 |
 
-> 1.4.4 中，元数据/偏移/文件名模板先在 Apple Silicon 版提供；Intel（AppKit）版当前版本为 1.4.4，
+> 1.5.0 中，元数据/偏移/文件名模板先在 Apple Silicon 版提供；Intel（AppKit）版当前版本为 1.5.0，
 > 功能与 1.3 相同，后续会跟进这三项。
 
 ## Spotlight 搜不到 App？
 
-从 1.4.4 起安装包里的 App 叫 **`CD 抓轨 (CDRipper).app`**，所以搜「抓轨」「CD抓轨」「CDRipper」都能找到。
+从 1.5.0 起安装包里的 App 叫 **`Extract CD.app`**，所以搜「抓轨」「CD抓轨」「CDRipper」都能找到。
 
-- 旧版安装的 `CDRipper.app` 没有被索引成中文名，请先从「应用程序」删除旧 App，再用 1.4.4 的 DMG 重新拖入；
+- 旧版安装的 `CDRipper.app` 没有被索引成中文名，请先从「应用程序」删除旧 App，再用 1.5.0 的 DMG 重新拖入；
 - 如果仍搜不到，打开 App → 菜单「文件 → 修复 Spotlight 索引」，或手动执行：
 
 ```bash
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/CD 抓轨 (CDRipper).app"
-mdimport "/Applications/CD 抓轨 (CDRipper).app"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/Extract CD (CDRipper).app"
+mdimport "/Applications/Extract CD (CDRipper).app"
 ```
 
 ## 自动更新
@@ -139,7 +136,7 @@ mdimport "/Applications/CD 抓轨 (CDRipper).app"
   - 手动「检查更新」
   - 发现新版本后「下载并安装」——下载到临时目录、校验版本、替换 App 并自动重启
   - 查看更新说明或打开发布页
-- 更新源固定为 `github.com/guhong-gu/cd-ripper` 的 Releases；只使用 HTTPS，不发送任何用户数据。
+- 更新源固定为 `github.com/guhong-gu/extract-cd` 的 Releases；只使用 HTTPS，不发送任何用户数据。
 - 如果 App 所在目录不可写（例如装在了系统级目录），会提示改为手动拖入。
 
 ![设置与更新](docs/settings.png)
@@ -193,8 +190,8 @@ $BIN --selftest-volume /tmp/out2                    # 无光驱自检：卷读�
 > 仓库暂未启用 CI：GitHub 托管的 macOS runner 需要付费额度，请在本地构建。
 
 ```bash
-git clone https://github.com/guhong-gu/cd-ripper.git
-cd cd-ripper
+git clone https://github.com/guhong-gu/extract-cd.git
+cd extract-cd
 
 ./build.sh            # 同时构建两个 DMG
 ./build.sh arm64      # SwiftUI 版（macOS 11.0+）
@@ -302,7 +299,7 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
 
 ## 反馈与贡献
 
-欢迎提 [Issue](https://github.com/guhong-gu/cd-ripper/issues) 反馈光驱型号、macOS 版本和诊断日志
+欢迎提 [Issue](https://github.com/guhong-gu/extract-cd/issues) 反馈光驱型号、macOS 版本和诊断日志
 （菜单「文件 → 硬件诊断」）；也欢迎 Pull Request。
 提交前建议先跑一遍 `./build.sh`、`--toc-test` 和 `--selftest`。
 
