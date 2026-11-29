@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct SidebarView: View {
     @EnvironmentObject var model: AppModel
@@ -8,6 +9,7 @@ struct SidebarView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     driveSection
+                    metadataSection
                     outputSection
                     engineSection
                 }
@@ -122,6 +124,50 @@ struct SidebarView: View {
                         model.selectDrive(drive.index)
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: 元数据
+
+    private var metadataSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("元数据")
+
+            Button {
+                model.lookupMetadata()
+            } label: {
+                HStack(spacing: 5) {
+                    Icon("music.note.list")
+                        .font(.system(size: 10, weight: .medium))
+                    Text(model.isLookingUpMetadata ? "正在查询…" : "从 MusicBrainz 查询")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Theme.chip.opacity(0.75))
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(model.disc == nil || model.isLookingUpMetadata)
+
+            HStack(alignment: .top, spacing: 8) {
+                if let cover = model.coverImage {
+                    Image(nsImage: cover)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 56, height: 56)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+                Text(model.metadataStatus.isEmpty
+                     ? "自动匹配专辑、艺术家、曲目名，并下载封面。"
+                     : model.metadataStatus)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(Theme.tertiaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

@@ -59,6 +59,7 @@ struct Disc: Equatable {
     var deviceBSD: String?
     var tracks: [Track]
     var source: DiscSource
+    var leadoutLBA: Int = 0
 
     var audioTracks: [Track] { tracks.filter(\.isAudio) }
     var totalDuration: Double { tracks.reduce(0) { $0 + $1.duration } }

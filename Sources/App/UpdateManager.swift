@@ -208,8 +208,10 @@ final class UpdateManager: ObservableObject {
                 return
             }
 
-            self.progressObservation?.invalidate()
-            self.progressObservation = nil
+            DispatchQueue.main.async {
+                self.progressObservation?.invalidate()
+                self.progressObservation = nil
+            }
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     let prepared = try Self.prepareBundle(zip: temporaryURL, version: info.version)
@@ -224,7 +226,12 @@ final class UpdateManager: ObservableObject {
                 }
             }
         }
-        downloadTask?.resume()
+        progressObservation = task.progress.observe(\.fractionCompleted) { [weak self] progress, _ in
+            let value = progress.fractionCompleted
+            Task { @MainActor in self?.downloadProgress = value }
+        }
+        downloadTask = task
+        task.resume()
     }
 
     /// 用本地安装包（dmg/zip）走一遍与线上更新相同的安装流程（自测用）

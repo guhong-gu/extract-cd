@@ -116,11 +116,12 @@ enum DiscScanner {
                                 sourceURL: url))
         }
 
-        return Disc(name: mount.volumeName,
-                    mountPath: mount.mountPath,
-                    deviceBSD: mount.bsd,
-                    tracks: tracks,
-                    source: .mounted)
+        let disc = Disc(name: mount.volumeName,
+                        mountPath: mount.mountPath,
+                        deviceBSD: mount.bsd,
+                        tracks: tracks,
+                        source: .mounted)
+        return enrichWithTOC(disc)
     }
 
     static func directDisc(drive: Drive) -> Disc? {
@@ -128,7 +129,8 @@ enum DiscScanner {
         do {
             try hardware.open(index: drive.index)
             defer { hardware.close() }
-            let tracks = try hardware.readTOC().filter(\.isAudio)
+            let tocResult = try hardware.readTOCWithLeadout()
+            let tracks = tocResult.tracks.filter(\.isAudio)
             guard !tracks.isEmpty else { return nil }
             let titles = CDText.titles()
             let named = tracks.map { track -> Track in
@@ -140,10 +142,34 @@ enum DiscScanner {
                         mountPath: nil,
                         deviceBSD: drive.bsd.isEmpty ? nil : drive.bsd,
                         tracks: named,
-                        source: .direct)
+                        source: .direct,
+                        leadoutLBA: tocResult.leadout)
         } catch {
             return nil
         }
+    }
+
+    /// 挂载模式下补充精确的 LBA / lead-out，供 MusicBrainz Disc ID 计算使用
+    static func enrichWithTOC(_ disc: Disc) -> Disc {
+        guard let bsd = disc.deviceBSD, !bsd.isEmpty else { return disc }
+        guard let drive = CDHardware.drives().first(where: { $0.bsd == bsd }) else { return disc }
+        let hardware = CDHardware()
+        guard (try? hardware.open(index: drive.index)) != nil else { return disc }
+        defer { hardware.close() }
+        guard let result = try? hardware.readTOCWithLeadout() else { return disc }
+
+        var updated = disc
+        var matched = 0
+        for index in updated.tracks.indices {
+            if let found = result.tracks.first(where: { $0.number == updated.tracks[index].number }) {
+                updated.tracks[index].startLBA = found.startLBA
+                updated.tracks[index].frames = found.frames
+                matched += 1
+            }
+        }
+        guard matched == updated.tracks.count else { return disc }
+        updated.leadoutLBA = result.leadout
+        return updated
     }
 
     static func cleanTitle(_ raw: String, number: Int) -> String {

@@ -18,6 +18,8 @@ struct RipPlan {
     var makeCue: Bool
     var makeLog: Bool
     var isDemo: Bool
+    var fileNamePattern: String
+    var readOffset: Int
 }
 
 enum RipError: LocalizedError {
@@ -117,6 +119,9 @@ final class RipRunner {
         }
 
         emit(.log(.info, "使用系统挂载的音轨目录：\(mount.mountPath)"))
+        if plan.readOffset != 0 {
+            emit(.log(.warning, "卷读取模式无法应用读取偏移（需要直读光驱）"))
+        }
         if plan.speedMultiple > 0 {
             emit(.log(.info, "卷读取模式下倍速以传输限速实现：\(plan.speedMultiple)× ≈ \(plan.speedMultiple * 176) KB/s"))
             speedLabel = "\(plan.speedMultiple)×（传输限速）"
@@ -151,7 +156,8 @@ final class RipRunner {
 
             let sha = Encoder.sha1PCM(file: temporary)
             let desired = plan.outputDirectory.appendingPathComponent(
-                Encoder.trackFileName(number: track.number, title: track.title, format: plan.format))
+                Encoder.trackFileName(number: track.number, title: track.title, format: plan.format,
+                                      pattern: plan.fileNamePattern, artist: plan.artist, album: plan.album))
             let finalURL = Encoder.uniqueURL(desired)
 
             emit(.status("正在编码 \(track.title)"))
@@ -220,6 +226,10 @@ final class RipRunner {
             emit(.log(.info, "使用光驱最大读取速度"))
         }
 
+        if plan.readOffset != 0 {
+            emit(.log(.info, "读取偏移校正：\(plan.readOffset) 采样（在曲目边界裁剪/补齐）"))
+        }
+
         let toc: [Track]
         do {
             toc = try hardware.readTOC()
@@ -261,10 +271,10 @@ final class RipRunner {
                 throw RipError.readFailed("无法写入临时文件")
             }
 
-            var hasher = Insecure.SHA1()
             var c2Errors = 0
             var retries = 0
             var failedSectors = 0
+            var pcmData = Data()
 
             do {
                 let dataBytes = source.frames * Int(CD_SECTOR_RAW)
@@ -289,9 +299,7 @@ final class RipRunner {
                         retries += chunkRetries
 
                         let pcm = Self.pcmBytes(from: chunk)
-                        let data = Data(pcm)
-                        handle.write(data)
-                        hasher.update(data: data)
+                        pcmData.append(contentsOf: pcm)
 
                         position += count
                         chunkSize = min(32, chunkSize * 2)
@@ -315,8 +323,7 @@ final class RipRunner {
                         failedSectors += 1
                         retries += 1
                         let silence = [UInt8](repeating: 0, count: Int(CD_SECTOR_RAW))
-                        handle.write(Data(silence))
-                        hasher.update(data: Data(silence))
+                        pcmData.append(contentsOf: silence)
                         position += 1
                         let fraction = Double(position) / Double(source.frames)
                         emit(.trackProgress(track.number, fraction))
@@ -336,11 +343,21 @@ final class RipRunner {
                 emit(.log(.error, "\(track.title) 抓取失败：\(error.localizedDescription)"))
                 continue
             }
+            var adjusted = pcmData
+            if plan.readOffset != 0 {
+                adjusted = Self.applyingOffset(pcmData,
+                                               samples: plan.readOffset,
+                                               startLBA: source.startLBA,
+                                               frames: source.frames,
+                                               hardware: hardware)
+            }
+            handle.write(adjusted)
             try? handle.close()
 
-            let sha = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            let sha = Insecure.SHA1.hash(data: adjusted).map { String(format: "%02x", $0) }.joined()
             let desired = plan.outputDirectory.appendingPathComponent(
-                Encoder.trackFileName(number: track.number, title: track.title, format: plan.format))
+                Encoder.trackFileName(number: track.number, title: track.title, format: plan.format,
+                                      pattern: plan.fileNamePattern, artist: plan.artist, album: plan.album))
             let finalURL = Encoder.uniqueURL(desired)
 
             emit(.status("正在编码 \(track.title)"))
@@ -407,6 +424,38 @@ final class RipRunner {
         }
 
         throw RipError.readFailed("LBA \(lba) 连续重读仍失败")
+    }
+
+    /// 读取偏移校正：正偏移丢弃开头 N 个采样并尽量从曲末之后补回，负偏移在开头补静音
+    private static func applyingOffset(_ pcm: Data, samples: Int, startLBA: Int, frames: Int,
+                                       hardware: CDHardware) -> Data {
+        guard samples != 0, !pcm.isEmpty else { return pcm }
+        let bytesPerSample = 4
+        let shift = abs(samples) * bytesPerSample
+        let targetCount = pcm.count
+
+        if samples > 0 {
+            let cut = min(shift, pcm.count)
+            var result = pcm.dropFirst(cut)
+            let needed = targetCount - result.count
+            if needed > 0 {
+                let sectorBytes = Int(CD_SECTOR_RAW)
+                let sectors = max(1, (needed + sectorBytes - 1) / sectorBytes)
+                if let chunk = try? hardware.readAudio(lba: startLBA + frames, sectors: sectors) {
+                    let extra = Self.pcmBytes(from: chunk)
+                    result.append(contentsOf: extra.prefix(min(needed, extra.count)))
+                }
+            }
+            if result.count < targetCount {
+                result.append(Data(count: targetCount - result.count))
+            }
+            return Data(result.prefix(targetCount))
+        }
+
+        let pad = min(shift, pcm.count)
+        var result = Data(count: pad)
+        result.append(contentsOf: pcm.prefix(targetCount - pad))
+        return result
     }
 
     /// CD 音频是大端 16bit，WAV 需要小端
@@ -491,7 +540,8 @@ final class RipRunner {
 
             let sha = hasher.finalize().map { String(format: "%02x", $0) }.joined()
             let desired = plan.outputDirectory.appendingPathComponent(
-                Encoder.trackFileName(number: track.number, title: track.title, format: plan.format))
+                Encoder.trackFileName(number: track.number, title: track.title, format: plan.format,
+                                      pattern: plan.fileNamePattern, artist: plan.artist, album: plan.album))
             let finalURL = Encoder.uniqueURL(desired)
             if plan.format != .wav {
                 try Encoder.transcode(source: wavURL, to: finalURL, format: plan.format)

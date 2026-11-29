@@ -17,8 +17,8 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `CDRipper-1.3.0-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `CDRipper-1.3.0-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `CDRipper-1.4.0-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `CDRipper-1.4.0-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
@@ -66,8 +66,8 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `CDRipper-1.3.0-arm64.dmg` |
-| Intel | `CDRipper-1.3.0-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `CDRipper-1.4.0-arm64.dmg` |
+| Intel | `CDRipper-1.4.0-x86_64.dmg` |
 
 打开 DMG，把 `CDRipper.app` 拖进 Applications 文件夹即可。DMG 里已放好 Applications 快捷方式。
 - 也可以从源码自行编译，见[从源码构建](#从源码构建)。
@@ -94,6 +94,24 @@ Intel / AppKit 版（macOS 10.11+）：
 > 既能降低噪音，也更容易一次读对。
 
 ---
+
+## 从 XLD 借鉴的功能
+
+[XLD](https://sourceforge.net/projects/xld/) 是 macOS 上功能最完整的抓轨工具之一。对照它的功能，我们加入了这些：
+
+| XLD 功能 | 本项目的实现 |
+| --- | --- |
+| MusicBrainz / FreeDB 元数据检索 | ✅ MusicBrainz Disc ID + 查询专辑/艺术家/曲目名 |
+| 封面下载 | ✅ 从 Cover Art Archive 下载 front-500 并保存 `cover.jpg` |
+| 读取偏移校正（Read Offset） | ✅ 直读模式支持手动填写采样偏移（正/负均可） |
+| 文件名模板 | ✅ `%n` 曲号、`%N` 序号、`%t` 标题、`%a` 艺术家、`%A` 专辑 |
+| AccurateRip 校验 | ⏳ 暂未实现（需要与 AccurateRip 数据库达成授权/协议） |
+| 预间隙 / HTOA / gap 检测 | ⏳ 暂未实现 |
+| MP3 / Ogg / WavPack / TTA 等编码器 | ⏳ 目前使用系统 `afconvert`：AIFF/WAV/FLAC/ALAC/AAC |
+| 批量转换、标签编辑、Cue 分割 | ⏳ 暂未实现 |
+
+> 1.4.0 中，元数据/偏移/文件名模板先在 Apple Silicon 版提供；Intel（AppKit）版当前版本为 1.4.0，
+> 功能与 1.3 相同，后续会跟进这三项。
 
 ## 自动更新
 

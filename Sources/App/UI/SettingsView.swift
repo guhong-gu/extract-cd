@@ -15,6 +15,8 @@ struct SettingsView: View {
                 Rectangle().fill(Theme.divider).frame(height: 1)
                 toolsSection
                 Rectangle().fill(Theme.divider).frame(height: 1)
+                ripSection
+                Rectangle().fill(Theme.divider).frame(height: 1)
                 tipsSection
                 Spacer(minLength: 0)
                 Rectangle().fill(Theme.divider).frame(height: 1)
@@ -22,7 +24,7 @@ struct SettingsView: View {
             }
             .padding(18)
         }
-        .frame(width: 500, height: 470)
+        .frame(width: 500, height: 560)
         .background(Theme.windowTop)
     }
 
@@ -146,6 +148,56 @@ struct SettingsView: View {
             .font(.system(size: 11))
         }
     }
+
+    private var ripSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("抓取")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.secondary)
+
+            HStack(spacing: 8) {
+                Text("文件名")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                    .frame(width: 52, alignment: .leading)
+                TextField("%n - %t", text: $model.fileNamePattern)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.chip))
+                    .frame(width: 260)
+            }
+            Text("%n 曲号 · %N 序号 · %t 标题 · %a 艺术家 · %A 专辑")
+                .font(.system(size: 9))
+                .foregroundColor(Theme.tertiaryText)
+
+            HStack(spacing: 8) {
+                Text("读取偏移")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                    .frame(width: 52, alignment: .leading)
+                TextField("0", value: $model.readOffset, formatter: Self.integerFormatter)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11, design: .monospaced))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.chip))
+                    .frame(width: 70)
+                Text("采样；0 表示不校正（常见 +6 / +667 / +102）")
+                    .font(.system(size: 9))
+                    .foregroundColor(Theme.tertiaryText)
+            }
+        }
+    }
+
+    private static let integerFormatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .none
+        formatter.minimum = -9999
+        formatter.maximum = 9999
+        return formatter
+    }()
 
     private var tipsSection: some View {
         VStack(alignment: .leading, spacing: 5) {

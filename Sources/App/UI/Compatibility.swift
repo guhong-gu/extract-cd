@@ -45,6 +45,8 @@ struct Icon: View {
             "info.circle.fill": "ⓘ",
             "internaldrive": "▣",
             "lightbulb": "☀︎",
+            "music.note": "♪",
+            "music.note.list": "♪",
             "opticaldisc": "◉",
             "opticaldiscdrive": "▤",
             "archivebox": "▥",

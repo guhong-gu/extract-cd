@@ -13,6 +13,7 @@ struct LaunchOptions {
     var hardwareTest = false
     var tocTest = false
     var versionTest = false
+    var mbTest = false
     var checkUpdate = false
     var installUpdate = false
     var installZipPath: String? = nil
@@ -42,6 +43,8 @@ func parseArguments(_ arguments: [String]) -> LaunchOptions {
             options.tocTest = true
         case "--version-test":
             options.versionTest = true
+        case "--mb-test":
+            options.mbTest = true
         case "--check-update":
             options.checkUpdate = true
         case "--check-update-json":
@@ -265,7 +268,9 @@ enum SelfTest {
                            mount: mount,
                            makeCue: true,
                            makeLog: true,
-                           isDemo: !volume)
+                           isDemo: !volume,
+                           fileNamePattern: "%n - %t",
+                           readOffset: 0)
 
         let semaphore = DispatchSemaphore(value: 0)
         var exitCode: Int32 = 0
@@ -326,7 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let windowWidth: CGFloat = options.snapshotSettings ? 520 : 1180
-        let windowHeight: CGFloat = options.snapshotSettings ? 440 : 764
+        let windowHeight: CGFloat = options.snapshotSettings ? 592 : 764
         let root: AnyView
         if options.snapshotSettings {
             root = AnyView(SettingsView()
@@ -572,6 +577,23 @@ if launchOptions.checkUpdate {
         if manager.status.hasPrefix("检查更新失败") { exitCode = 1 }
     }
     exit(exitCode)
+}
+
+if launchOptions.mbTest {
+    let offsets = [182, 14957, 33825, 47195, 63957, 77557, 93757, 111007, 128232, 145792, 161587]
+    var tracks: [Track] = []
+    for (index, offset) in offsets.enumerated() {
+        tracks.append(Track(number: index + 1, title: "Track", startLBA: offset - 150,
+                            frames: 1000, isAudio: true))
+    }
+    let disc = Disc(name: "MB Test", mountPath: nil, deviceBSD: nil, tracks: tracks,
+                    source: .direct, leadoutLBA: 180000)
+    let identifier = MusicBrainz.discID(for: disc) ?? "nil"
+    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+    let valid = identifier.count == 28 && identifier.unicodeScalars.allSatisfy { allowed.contains($0) }
+    print("discid: \(identifier) (length \(identifier.count))")
+    print(valid ? "MB TEST OK" : "MB TEST FAILED")
+    exit(valid ? 0 : 1)
 }
 
 if launchOptions.hardwareTest {

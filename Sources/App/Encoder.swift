@@ -145,8 +145,18 @@ enum Encoder {
         return text.isEmpty ? "未命名" : text
     }
 
-    static func trackFileName(number: Int, title: String, format: OutputFormat) -> String {
-        String(format: "%02d - %@.%@", number, safeFileName(title), format.ext)
+    static func trackFileName(number: Int, title: String, format: OutputFormat,
+                              pattern: String = "%n - %t", artist: String = "", album: String = "") -> String {
+        var name = pattern.isEmpty ? "%n - %t" : pattern
+        name = name.replacingOccurrences(of: "%%", with: "\u{0}")
+        name = name.replacingOccurrences(of: "%n", with: String(format: "%02d", number))
+        name = name.replacingOccurrences(of: "%N", with: String(number))
+        name = name.replacingOccurrences(of: "%t", with: title)
+        name = name.replacingOccurrences(of: "%a", with: artist)
+        name = name.replacingOccurrences(of: "%A", with: album)
+        name = name.replacingOccurrences(of: "\u{0}", with: "%")
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { name = title }
+        return "\(safeFileName(name)).\(format.ext)"
     }
 
     static func uniqueURL(_ desired: URL) -> URL {

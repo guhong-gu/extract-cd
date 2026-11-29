@@ -42,6 +42,11 @@ final class AppModel: ObservableObject {
     @Published var isDemo = false
     @Published var discIsNonAudio = false
     @Published var banner: Banner?
+    @Published var metadataStatus: String = ""
+    @Published var isLookingUpMetadata = false
+    @Published var coverImage: NSImage?
+    @Published var fileNamePattern: String = "%n - %t"
+    @Published var readOffset: Int = 0
     @Published var showLog = false
     @Published var showSettings = false
     @Published var lastOutput: URL?
@@ -53,7 +58,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.4.0"
     }
 
     init() {
@@ -80,6 +85,10 @@ final class AppModel: ObservableObject {
         if defaults.object(forKey: "makeLog") != nil {
             makeLog = defaults.bool(forKey: "makeLog")
         }
+        if let pattern = defaults.string(forKey: "fileNamePattern"), !pattern.isEmpty {
+            fileNamePattern = pattern
+        }
+        readOffset = defaults.integer(forKey: "readOffset")
 
         appearanceObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("AppleInterfaceThemeChangedNotification"),
@@ -304,7 +313,9 @@ final class AppModel: ObservableObject {
                            mount: isDemo ? nil : mount,
                            makeCue: makeCue,
                            makeLog: makeLog,
-                           isDemo: isDemo)
+                           isDemo: isDemo,
+                           fileNamePattern: fileNamePattern,
+                           readOffset: readOffset)
 
         log(.info, "开始抓取 \(tracks.count) 首曲目 · \(format.title) · 倍速 \(SpeedPreset.label(for: speedMultiple))")
         log(.info, "输出目录：\(outputDirectory.path)")
@@ -381,6 +392,52 @@ final class AppModel: ObservableObject {
         if logs.count > 800 { logs.removeFirst(logs.count - 800) }
     }
 
+    // MARK: - 元数据
+
+    func lookupMetadata() {
+        guard let disc else {
+            metadataStatus = "没有可查询的光盘"
+            return
+        }
+        guard !isLookingUpMetadata else { return }
+        isLookingUpMetadata = true
+        metadataStatus = "正在查询 MusicBrainz…"
+        log(.info, "正在通过 MusicBrainz 查询光盘元数据…")
+
+        Task {
+            do {
+                let match = try await MusicBrainz.lookup(disc: disc)
+                album = match.album
+                artist = match.artist
+                if var updated = self.disc {
+                    for index in updated.tracks.indices {
+                        if let title = match.trackTitles[updated.tracks[index].number], !title.isEmpty {
+                            updated.tracks[index].title = title
+                        }
+                    }
+                    self.disc = updated
+                }
+                metadataStatus = "已匹配：\(match.album)"
+                log(.success, "MusicBrainz 匹配成功：\(match.album) — \(match.artist)")
+
+                if !match.releaseID.isEmpty,
+                   let data = await MusicBrainz.fetchCover(releaseID: match.releaseID),
+                   let image = NSImage(data: data) {
+                    coverImage = image
+                    try? FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+                    let coverURL = outputDirectory.appendingPathComponent("cover.jpg")
+                    try? data.write(to: coverURL)
+                    log(.info, "封面已保存：\(coverURL.lastPathComponent)")
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                metadataStatus = message
+                log(.warning, "元数据查询失败：\(message)")
+            }
+            isLookingUpMetadata = false
+        }
+    }
+
     // MARK: - 诊断
 
     func runHardwareDiagnostics() {
@@ -442,6 +499,8 @@ final class AppModel: ObservableObject {
         defaults.set(engine.rawValue, forKey: "engine")
         defaults.set(makeCue, forKey: "makeCue")
         defaults.set(makeLog, forKey: "makeLog")
+        defaults.set(fileNamePattern, forKey: "fileNamePattern")
+        defaults.set(readOffset, forKey: "readOffset")
     }
 
     // MARK: - 派生

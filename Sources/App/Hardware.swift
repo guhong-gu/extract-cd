@@ -76,6 +76,10 @@ final class CDHardware {
     }
 
     func readTOC() throws -> [Track] {
+        try readTOCWithLeadout().tracks
+    }
+
+    func readTOCWithLeadout() throws -> (tracks: [Track], leadout: Int) {
         var toc = cd_toc()
         let status = cd_read_toc(&toc)
         guard status == CD_OK else { throw CDHardwareError.from(status) }
@@ -97,7 +101,7 @@ final class CDHardware {
                                 frames: max(0, end - start + 1),
                                 isAudio: audio))
         }
-        return tracks
+        return (tracks, Int(cd_toc_leadout(&toc)))
     }
 
     func setSpeed(multiple: Int) throws {
