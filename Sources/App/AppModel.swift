@@ -49,7 +49,7 @@ final class AppModel: ObservableObject {
     private var pollTimer: Timer?
     private var lastDiscSignature: String = ""
 
-    let appVersion = "1.0.0"
+    let appVersion = "1.1.0"
 
     init() {
         let defaults = UserDefaults.standard

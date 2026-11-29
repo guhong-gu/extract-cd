@@ -19,11 +19,11 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 1080, minHeight: 700)
-        .onChange(of: model.format) { _, _ in model.persist() }
-        .onChange(of: model.speedMultiple) { _, _ in model.persist() }
-        .onChange(of: model.engine) { _, _ in model.persist() }
-        .onChange(of: model.makeCue) { _, _ in model.persist() }
-        .onChange(of: model.makeLog) { _, _ in model.persist() }
+        .onChange(of: model.format) { _ in model.persist() }
+        .onChange(of: model.speedMultiple) { _ in model.persist() }
+        .onChange(of: model.engine) { _ in model.persist() }
+        .onChange(of: model.makeCue) { _ in model.persist() }
+        .onChange(of: model.makeLog) { _ in model.persist() }
     }
 
     // MARK: - 顶栏

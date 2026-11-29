@@ -47,7 +47,7 @@ struct LogPanel: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
                 }
-                .onChange(of: model.logs.count) { _, _ in
+                .onChange(of: model.logs.count) { _ in
                     guard let last = model.logs.last else { return }
                     withAnimation(.easeOut(duration: 0.15)) {
                         proxy.scrollTo(last.id, anchor: .bottom)

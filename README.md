@@ -1,7 +1,7 @@
 # CD 抓轨 · CD Ripper for macOS
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Platform](https://img.shields.io/badge/macOS-14%2B-black)
+![Platform](https://img.shields.io/badge/macOS-12%2B-black)
 
 一个原生 macOS 抓轨小工具：自动识别连接的光驱与音频 CD，列出曲目，按需选择倍速，
 把音轨抓成 AIFF / WAV / FLAC / ALAC / AAC，并可同时生成 CUE 索引与抓轨日志。
@@ -12,6 +12,14 @@
 ![界面预览](docs/ui-light.png)
 
 ---
+
+## 系统要求
+
+| 芯片 | 系统版本 | 支持 |
+| --- | --- | --- |
+| Apple Silicon（M1–M4） | macOS 12 Monterey 及以上 | ✅ 原生 |
+| Intel（2015 年及以后） | macOS 12 Monterey 及以上 | ✅ 原生（x86_64） |
+| Intel | macOS 11 Big Sur 及更早 | ❌ |
 
 ## 功能
 
@@ -44,8 +52,9 @@
 
 ## 下载
 
-- **预编译版**（Apple Silicon，macOS 14+）：到 [Releases](https://github.com/guhong-gu/cd-ripper/releases/latest)
-  下载 `CDRipper-1.0.0-arm64.zip`，解压后把 `CDRipper.app` 拖进「应用程序」。
+- **预编译版**（Universal 2：Apple Silicon / Intel，macOS 12 Monterey 或更新）：
+  到 [Releases](https://github.com/guhong-gu/cd-ripper/releases/latest) 下载
+  `CDRipper-1.1.0-universal.zip`，解压后把 `CDRipper.app` 拖进「应用程序」。
 - 也可以从源码自行编译，见[从源码构建](#从源码构建)。
 
 ## 快速开始
@@ -112,7 +121,8 @@ $BIN --selftest-volume /tmp/out2                    # 无光驱自检：卷读�
 
 ## 从源码构建
 
-需要 macOS 14+ 与 Xcode 命令行工具（`xcrun swiftc`、`clang`、`afconvert`、`iconutil`）。
+构建机需要 macOS 14+ 与 Xcode 15+ 命令行工具（`xcrun swiftc`、`clang`、`afconvert`、`iconutil`）。
+产物是 Universal 2（arm64 + x86_64），最低运行 macOS 12 Monterey。
 
 > 仓库暂未启用 CI：GitHub 托管的 macOS runner 需要付费额度，请在本地构建。
 
@@ -195,8 +205,8 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
   直读路径通过 ioctl 读取，错误以重试和补静音处理，日志中会如实记录。
 - 曲目名优先使用 CD-Text（系统提供时），其次从挂载的音轨文件名推断；
   没有接入 MusicBrainz 等在线元数据服务。
-- 需要 macOS 14 及以上；当前构建为 Apple Silicon（arm64）。Intel 机型可在
-  `build.sh` 中把 `-target` 改为 `x86_64-apple-macos14.0` 后重新编译。
+- 最低支持 **macOS 12 Monterey**；发布包为 Universal 2，Apple Silicon 与 Intel 都能原生运行
+  （Intel 机型为 2015 年及以后、可升级到 Monterey 的型号）。macOS 11 及更早不支持。
 - 部分把光驱设置为“忽略”的光盘不会出现在 Finder，但直读模式依然可用。
 
 ---
