@@ -66,31 +66,46 @@ struct ContentView: View {
     }
 
     private var driveMenu: some View {
-        HStack(spacing: 6) {
-            Icon("opticaldiscdrive")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundColor(.secondary)
-
+        Menu {
             if model.drives.isEmpty {
-                Text("未检测到光驱")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.secondary)
+                Button("未检测到光驱") {}.disabled(true)
             } else {
-                Picker("", selection: Binding(
-                    get: { model.selectedDriveIndex },
-                    set: { model.selectDrive($0) })) {
-                    ForEach(model.drives) { drive in
-                        Text(drive.displayName).tag(drive.index)
+                ForEach(model.drives) { drive in
+                    Button("\(drive.displayName)  ·  \(drive.hasMedia ? "有光盘" : "无光盘")") {
+                        model.selectDrive(drive.index)
                     }
                 }
-                .labelsHidden()
-                .frame(maxWidth: 250)
             }
+            Divider()
+            Button("重新扫描") { model.refresh(force: true) }
+        } label: {
+            HStack(spacing: 6) {
+                Icon("opticaldiscdrive")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(.secondary)
+                Text(driveLabel)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .foregroundColor(model.drives.isEmpty ? Color.secondary : Color.primary)
+                Icon("chevron.down")
+                    .font(.system(size: 7.5, weight: .bold))
+                    .foregroundColor(Theme.tertiaryText)
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(Capsule(style: .continuous).fill(Theme.card))
+            .overlay(Capsule(style: .continuous).strokeBorder(Theme.stroke, lineWidth: 1))
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Capsule(style: .continuous).fill(Theme.card))
-        .overlay(Capsule(style: .continuous).strokeBorder(Theme.stroke, lineWidth: 1))
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
+    private var driveLabel: String {
+        if model.isDemo { return "演示光驱" }
+        if model.drives.isEmpty { return "未检测到光驱" }
+        let drive = model.drives.first(where: { $0.index == model.selectedDriveIndex }) ?? model.drives[0]
+        let name = drive.displayName
+        return name.count > 26 ? String(name.prefix(26)) + "…" : name
     }
 
     // MARK: - 主区域

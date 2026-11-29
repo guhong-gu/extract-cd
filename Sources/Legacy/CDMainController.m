@@ -1,0 +1,1015 @@
+#import "CDMainController.h"
+#import "CDScanner.h"
+#import <QuartzCore/QuartzCore.h>
+
+@interface CDFlippedView : NSView
+@end
+@implementation CDFlippedView
+- (BOOL)isFlipped { return YES; }
+@end
+
+@interface CDMainController ()
+@property (nonatomic, strong) CDFlippedView *rootView;
+@property (nonatomic, strong) NSTextField *discTitleLabel;
+@property (nonatomic, strong) NSTextField *metaLabel;
+@property (nonatomic, strong) NSPopUpButton *drivePopup;
+@property (nonatomic, strong) NSTextField *albumField;
+@property (nonatomic, strong) NSTextField *artistField;
+@property (nonatomic, strong) NSPopUpButton *formatPopup;
+@property (nonatomic, strong) NSPopUpButton *enginePopup;
+@property (nonatomic, strong) NSPopUpButton *speedPopup;
+@property (nonatomic, strong) NSButton *cueCheck;
+@property (nonatomic, strong) NSButton *logCheck;
+@property (nonatomic, strong) NSButton *startButton;
+@property (nonatomic, strong) NSButton *cancelButton;
+@property (nonatomic, strong) NSButton *ejectButton;
+@property (nonatomic, strong) NSButton *updateButton;
+@property (nonatomic, strong) NSTextField *outputLabel;
+@property (nonatomic, strong) NSTextField *statusLabel;
+@property (nonatomic, strong) NSTextField *engineNote;
+@property (nonatomic, strong) NSProgressIndicator *progress;
+@property (nonatomic, strong) NSTableView *table;
+@property (nonatomic, strong) NSScrollView *tableScroll;
+@property (nonatomic, strong) NSScrollView *logScroll;
+@property (nonatomic, strong) NSTextView *logView;
+@property (nonatomic, strong) NSButton *logToggle;
+@property (nonatomic, strong) NSTimer *pollTimer;
+@property (nonatomic, strong) CDRipper *ripper;
+@property (nonatomic, copy) NSString *discSignature;
+@property (nonatomic) BOOL logVisible;
+@property (nonatomic, strong) NSView *settingsView;
+@property (nonatomic, strong) NSButton *autoCheckBox;
+@property (nonatomic, strong) NSTextField *updateStatusLabel;
+@property (nonatomic, strong) NSButton *checkButton;
+@property (nonatomic, strong) NSButton *installButton;
+@property (nonatomic, strong) NSButton *pageButton;
+@property (nonatomic, strong) NSProgressIndicator *updateProgress;
+@property (nonatomic, strong) NSTextView *notesView;
+@property (nonatomic) BOOL initialized;
+@end
+
+@implementation CDMainController
+
+- (instancetype)initWithOptions:(NSDictionary *)options {
+    self = [super init];
+    if (!self) return nil;
+
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSString *music = [NSSearchPathForDirectoriesInDomains(NSMusicDirectory, NSUserDomainMask, YES) firstObject];
+    _outputPath = [defaults stringForKey:@"outputDirectory"];
+    if (!_outputPath.length) _outputPath = [music stringByAppendingPathComponent:@"CD 抓轨"];
+    _format = (CDRipFormat)[defaults integerForKey:@"legacyFormat"];
+    _engine = (CDRipEngine)[defaults integerForKey:@"legacyEngine"];
+    _speedMultiple = 8;
+    if ([defaults objectForKey:@"legacySpeed"] != nil) _speedMultiple = [defaults integerForKey:@"legacySpeed"];
+    _makeCue = [defaults objectForKey:@"legacyMakeCue"] != nil ? [defaults boolForKey:@"legacyMakeCue"] : YES;
+    _makeLog = [defaults objectForKey:@"legacyMakeLog"] != nil ? [defaults boolForKey:@"legacyMakeLog"] : YES;
+
+    _drives = [NSMutableArray array];
+    _selectedTracks = [NSMutableSet set];
+    _updates = [[CDUpdateManager alloc] init];
+    _updates.delegate = self;
+
+    [self buildWindow];
+    [self buildUI];
+
+    if ([options[@"demo"] boolValue]) {
+        [self loadDemoDisc];
+        [self reloadDrivePopup];
+    } else {
+        [self refreshDrivesAndDisc:YES];
+        [self startPolling];
+    }
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        [weakSelf.updates autoCheckIfNeeded];
+    });
+    return self;
+}
+
+#pragma mark - 窗口与界面
+
+- (void)buildWindow {
+    NSRect rect = NSMakeRect(0, 0, 1020, 700);
+    self.window = [[NSWindow alloc] initWithContentRect:rect
+                                             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                                       NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                                               backing:NSBackingStoreBuffered
+                                                 defer:NO];
+    self.window.title = @"CD 抓轨（Intel）";
+    self.window.minSize = NSMakeSize(960, 640);
+    self.window.contentView = [[CDFlippedView alloc] initWithFrame:rect];
+    self.window.backgroundColor = [NSColor windowBackgroundColor];
+    [self.window center];
+}
+
+- (void)buildUI {
+    CDFlippedView *root = (CDFlippedView *)self.window.contentView;
+    self.rootView = root;
+
+    // 顶栏
+    CDFlippedView *topBar = [[CDFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 1020, 58)];
+    topBar.autoresizingMask = NSViewWidthSizable;
+    topBar.wantsLayer = YES;
+    topBar.layer.backgroundColor = [NSColor underPageBackgroundColor].CGColor;
+    [root addSubview:topBar];
+
+    NSTextField *brand = [self label:@"CD 抓轨" frame:NSMakeRect(18, 10, 200, 20)
+                                size:15 weight:NSFontWeightSemibold color:[NSColor labelColor]];
+    [topBar addSubview:brand];
+    NSTextField *sub = [self label:[NSString stringWithFormat:@"v%@ · AppKit 兼容版", self.versionString]
+                             frame:NSMakeRect(18, 30, 240, 14)
+                              size:9.5 weight:NSFontWeightRegular color:[NSColor secondaryLabelColor]];
+    [topBar addSubview:sub];
+
+    self.drivePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(300, 16, 320, 26) pullsDown:NO];
+    self.drivePopup.target = self;
+    self.drivePopup.action = @selector(driveChanged:);
+    [topBar addSubview:self.drivePopup];
+
+    self.ejectButton = [self toolButton:@"⏏" frame:NSMakeRect(640, 16, 32, 26) action:@selector(ejectDisc:)];
+    [topBar addSubview:self.ejectButton];
+    NSButton *refresh = [self toolButton:@"↻" frame:NSMakeRect(676, 16, 32, 26) action:@selector(refreshAction:)];
+    [topBar addSubview:refresh];
+    self.logToggle = [self toolButton:@"≡" frame:NSMakeRect(712, 16, 32, 26) action:@selector(toggleLog:)];
+    [topBar addSubview:self.logToggle];
+    NSButton *settings = [self toolButton:@"⚙︎" frame:NSMakeRect(966, 16, 32, 26) action:@selector(openSettings:)];
+    settings.autoresizingMask = NSViewMinXMargin;
+    [topBar addSubview:settings];
+
+    // 侧栏
+    CDFlippedView *sidebar = [[CDFlippedView alloc] initWithFrame:NSMakeRect(0, 58, 270, 642)];
+    sidebar.autoresizingMask = NSViewHeightSizable;
+    sidebar.wantsLayer = YES;
+    sidebar.layer.backgroundColor = [NSColor underPageBackgroundColor].CGColor;
+    [root addSubview:sidebar];
+
+    CGFloat y = 16;
+    [sidebar addSubview:[self section:@"光盘" frame:NSMakeRect(16, y, 238, 14)]];
+    y += 18;
+    [sidebar addSubview:[self label:@"专辑" frame:NSMakeRect(16, y, 238, 14) size:10 color:[NSColor secondaryLabelColor]]];
+    y += 16;
+    self.albumField = [[NSTextField alloc] initWithFrame:NSMakeRect(16, y, 238, 24)];
+    self.albumField.font = [NSFont systemFontOfSize:12];
+    self.albumField.placeholderString = @"专辑名称";
+    [sidebar addSubview:self.albumField];
+    y += 30;
+    [sidebar addSubview:[self label:@"艺术家" frame:NSMakeRect(16, y, 238, 14) size:10 color:[NSColor secondaryLabelColor]]];
+    y += 16;
+    self.artistField = [[NSTextField alloc] initWithFrame:NSMakeRect(16, y, 238, 24)];
+    self.artistField.font = [NSFont systemFontOfSize:12];
+    self.artistField.placeholderString = @"艺术家";
+    [sidebar addSubview:self.artistField];
+
+    y += 40;
+    [sidebar addSubview:[self section:@"输出" frame:NSMakeRect(16, y, 238, 14)]];
+    y += 18;
+    [sidebar addSubview:[self label:@"格式" frame:NSMakeRect(16, y + 3, 40, 16) size:11 color:[NSColor secondaryLabelColor]]];
+    self.formatPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(60, y, 194, 26) pullsDown:NO];
+    for (CDRipFormat format = CDRipFormatFLAC; format <= CDRipFormatAAC; format++) {
+        [self.formatPopup addItemWithTitle:[CDRipper formatTitle:format]];
+    }
+    [self.formatPopup selectItemAtIndex:self.format];
+    self.formatPopup.target = self;
+    self.formatPopup.action = @selector(settingsChanged:);
+    [sidebar addSubview:self.formatPopup];
+    y += 32;
+
+    NSButton *folder = [[NSButton alloc] initWithFrame:NSMakeRect(16, y, 238, 26)];
+    folder.bezelStyle = NSBezelStyleRounded;
+    folder.title = @"选择输出文件夹…";
+    folder.font = [NSFont systemFontOfSize:11];
+    folder.target = self;
+    folder.action = @selector(chooseFolder:);
+    [sidebar addSubview:folder];
+    y += 28;
+    self.outputLabel = [self label:[self abbreviatedPath:self.outputPath] frame:NSMakeRect(16, y, 238, 28)
+                              size:9 weight:NSFontWeightRegular color:[NSColor secondaryLabelColor]];
+    self.outputLabel.maximumNumberOfLines = 2;
+    [sidebar addSubview:self.outputLabel];
+    y += 34;
+
+    self.cueCheck = [self checkbox:@"生成 CUE 索引" frame:NSMakeRect(16, y, 200, 20) checked:self.makeCue];
+    [self.cueCheck setTarget:self];
+    [self.cueCheck setAction:@selector(settingsChanged:)];
+    [sidebar addSubview:self.cueCheck];
+    y += 22;
+    self.logCheck = [self checkbox:@"生成抓轨日志" frame:NSMakeRect(16, y, 200, 20) checked:self.makeLog];
+    [self.logCheck setTarget:self];
+    [self.logCheck setAction:@selector(settingsChanged:)];
+    [sidebar addSubview:self.logCheck];
+
+    y += 34;
+    [sidebar addSubview:[self section:@"抓取引擎" frame:NSMakeRect(16, y, 238, 14)]];
+    y += 18;
+    self.enginePopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(16, y, 238, 26) pullsDown:NO];
+    for (CDRipEngine engine = CDRipEngineAuto; engine <= CDRipEngineDirect; engine++) {
+        [self.enginePopup addItemWithTitle:[CDRipper engineTitle:engine]];
+    }
+    [self.enginePopup selectItemAtIndex:self.engine];
+    self.enginePopup.target = self;
+    self.enginePopup.action = @selector(settingsChanged:);
+    [sidebar addSubview:self.enginePopup];
+    y += 30;
+    self.engineNote = [self label:@"自动：优先系统卷，无挂载时直读光驱。" frame:NSMakeRect(16, y, 238, 28)
+                             size:9 weight:NSFontWeightRegular color:[NSColor tertiaryLabelColor]];
+    [sidebar addSubview:self.engineNote];
+
+    y += 40;
+    [sidebar addSubview:[self section:@"倍速" frame:NSMakeRect(16, y, 238, 14)]];
+    y += 18;
+    self.speedPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(16, y, 238, 26) pullsDown:NO];
+    NSArray *speeds = @[@1, @2, @4, @8, @16, @24, @32, @48, @0];
+    for (NSNumber *value in speeds) {
+        [self.speedPopup addItemWithTitle:[value integerValue] == 0 ? @"最大" : [NSString stringWithFormat:@"%@×", value]];
+    }
+    [self.speedPopup selectItemAtIndex:[speeds indexOfObject:@(self.speedMultiple)]];
+    self.speedPopup.target = self;
+    self.speedPopup.action = @selector(settingsChanged:);
+    [sidebar addSubview:self.speedPopup];
+    y += 32;
+    [sidebar addSubview:[self label:@"1× 最安静；直读模式会真正调整光驱转速。"
+                             frame:NSMakeRect(16, y, 238, 28) size:9 color:[NSColor tertiaryLabelColor]]];
+
+    // 内容区
+    CGFloat cx = 270;
+    CDFlippedView *content = [[CDFlippedView alloc] initWithFrame:NSMakeRect(cx, 58, 1020 - cx, 642)];
+    content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    content.wantsLayer = YES;
+    content.layer.backgroundColor = [NSColor windowBackgroundColor].CGColor;
+    [root addSubview:content];
+
+    self.discTitleLabel = [self label:@"未检测到音频光盘" frame:NSMakeRect(20, 16, 560, 32)
+                                size:24 weight:NSFontWeightSemibold color:[NSColor labelColor]];
+    [content addSubview:self.discTitleLabel];
+
+    self.metaLabel = [self label:@"" frame:NSMakeRect(20, 52, 560, 18)
+                            size:11 weight:NSFontWeightRegular color:[NSColor secondaryLabelColor]];
+    [content addSubview:self.metaLabel];
+
+    self.updateButton = [[NSButton alloc] initWithFrame:NSMakeRect(520, 20, 210, 26)];
+    self.updateButton.bezelStyle = NSBezelStyleRounded;
+    self.updateButton.font = [NSFont systemFontOfSize:11];
+    self.updateButton.title = @"发现新版本";
+    self.updateButton.target = self;
+    self.updateButton.action = @selector(openSettings:);
+    self.updateButton.hidden = YES;
+    [content addSubview:self.updateButton];
+
+    self.table = [[NSTableView alloc] initWithFrame:NSMakeRect(20, 80, 710, 340)];
+    self.table.rowHeight = 28;
+    self.table.usesAlternatingRowBackgroundColors = YES;
+    self.table.gridStyleMask = NSTableViewSolidHorizontalGridLineMask;
+    self.table.dataSource = self;
+    self.table.delegate = self;
+    self.table.allowsMultipleSelection = NO;
+
+    NSTableColumn *selectColumn = [[NSTableColumn alloc] initWithIdentifier:@"select"];
+    selectColumn.width = 28;
+    selectColumn.title = @"";
+    [self.table addTableColumn:selectColumn];
+    NSTableColumn *numColumn = [[NSTableColumn alloc] initWithIdentifier:@"num"];
+    numColumn.width = 36;
+    numColumn.title = @"#";
+    [self.table addTableColumn:numColumn];
+    NSTableColumn *titleColumn = [[NSTableColumn alloc] initWithIdentifier:@"title"];
+    titleColumn.width = 420;
+    titleColumn.title = @"曲目";
+    [self.table addTableColumn:titleColumn];
+    NSTableColumn *durationColumn = [[NSTableColumn alloc] initWithIdentifier:@"duration"];
+    durationColumn.width = 60;
+    durationColumn.title = @"时长";
+    [self.table addTableColumn:durationColumn];
+    NSTableColumn *stateColumn = [[NSTableColumn alloc] initWithIdentifier:@"state"];
+    stateColumn.width = 100;
+    stateColumn.title = @"状态";
+    [self.table addTableColumn:stateColumn];
+
+    self.tableScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 80, 710, 340)];
+    self.tableScroll.documentView = self.table;
+    self.tableScroll.hasVerticalScroller = YES;
+    self.tableScroll.autohidesScrollers = YES;
+    self.tableScroll.borderType = NSBezelBorder;
+    self.tableScroll.drawsBackground = YES;
+    self.tableScroll.backgroundColor = [NSColor controlBackgroundColor];
+    self.tableScroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [content addSubview:self.tableScroll];
+
+    self.progress = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(20, 432, 480, 8)];
+    self.progress.style = NSProgressIndicatorStyleBar;
+    self.progress.indeterminate = NO;
+    self.progress.minValue = 0;
+    self.progress.maxValue = 1;
+    self.progress.doubleValue = 0;
+    [content addSubview:self.progress];
+
+    self.statusLabel = [self label:@"等待光盘…" frame:NSMakeRect(20, 444, 560, 18)
+                              size:10 weight:NSFontWeightRegular color:[NSColor secondaryLabelColor]];
+    [content addSubview:self.statusLabel];
+
+    self.startButton = [[NSButton alloc] initWithFrame:NSMakeRect(580, 424, 150, 32)];
+    self.startButton.bezelStyle = NSBezelStyleRounded;
+    self.startButton.title = @"开始抓取";
+    self.startButton.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    self.startButton.target = self;
+    self.startButton.action = @selector(startRip:);
+    [content addSubview:self.startButton];
+
+    self.cancelButton = [[NSButton alloc] initWithFrame:NSMakeRect(580, 424, 150, 32)];
+    self.cancelButton.bezelStyle = NSBezelStyleRounded;
+    self.cancelButton.title = @"取消抓取";
+    self.cancelButton.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    self.cancelButton.target = self;
+    self.cancelButton.action = @selector(cancelRip:);
+    self.cancelButton.hidden = YES;
+    [content addSubview:self.cancelButton];
+
+    self.logScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 472, 710, 152)];
+    self.logScroll.hasVerticalScroller = YES;
+    self.logScroll.borderType = NSBezelBorder;
+    self.logScroll.drawsBackground = YES;
+    self.logScroll.backgroundColor = [NSColor controlBackgroundColor];
+    self.logScroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.logView = [[NSTextView alloc] initWithFrame:self.logScroll.bounds];
+    self.logView.editable = NO;
+    self.logView.font = [NSFont userFixedPitchFontOfSize:10];
+    self.logView.autoresizingMask = NSViewWidthSizable;
+    self.logView.textContainer.widthTracksTextView = YES;
+    self.logScroll.documentView = self.logView;
+    self.logScroll.hidden = NO;
+    [content addSubview:self.logScroll];
+
+    self.logVisible = YES;
+}
+
+#pragma mark - 控件辅助
+
+- (NSString *)versionString {
+    return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.3.0";
+}
+
+- (NSTextField *)label:(NSString *)text frame:(NSRect)frame size:(CGFloat)size
+                weight:(NSFontWeight)weight color:(NSColor *)color {
+    NSTextField *field = [[NSTextField alloc] initWithFrame:frame];
+    field.editable = NO;
+    field.bordered = NO;
+    field.drawsBackground = NO;
+    field.selectable = NO;
+    field.stringValue = text ?: @"";
+    field.font = [NSFont systemFontOfSize:size weight:weight];
+    field.textColor = color;
+    field.lineBreakMode = NSLineBreakByTruncatingTail;
+    return field;
+}
+
+- (NSTextField *)label:(NSString *)text frame:(NSRect)frame size:(CGFloat)size color:(NSColor *)color {
+    return [self label:text frame:frame size:size weight:NSFontWeightRegular color:color];
+}
+
+- (NSTextField *)section:(NSString *)text frame:(NSRect)frame {
+    NSTextField *field = [self label:text frame:frame size:10 weight:NSFontWeightSemibold
+                               color:[NSColor secondaryLabelColor]];
+    return field;
+}
+
+- (NSButton *)checkbox:(NSString *)title frame:(NSRect)frame checked:(BOOL)checked {
+    NSButton *button = [[NSButton alloc] initWithFrame:frame];
+    [button setButtonType:NSSwitchButton];
+    button.title = title;
+    button.font = [NSFont systemFontOfSize:11];
+    button.state = checked ? NSControlStateValueOn : NSControlStateValueOff;
+    return button;
+}
+
+- (NSButton *)toolButton:(NSString *)title frame:(NSRect)frame action:(SEL)action {
+    NSButton *button = [[NSButton alloc] initWithFrame:frame];
+    button.bezelStyle = NSBezelStyleRounded;
+    button.title = title;
+    button.font = [NSFont systemFontOfSize:13];
+    button.target = self;
+    button.action = action;
+    return button;
+}
+
+- (NSString *)abbreviatedPath:(NSString *)path {
+    NSString *home = NSHomeDirectory();
+    if ([path hasPrefix:home]) {
+        return [@"~" stringByAppendingString:[path substringFromIndex:home.length]];
+    }
+    return path;
+}
+
+#pragma mark - 扫描
+
+- (void)startPolling {
+    self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:2.5 target:self
+                                                    selector:@selector(pollTick:) userInfo:nil repeats:YES];
+}
+
+- (void)pollTick:(NSTimer *)timer {
+    if (self.isRipping) return;
+    [self refreshDrivesAndDisc:NO];
+}
+
+- (void)refreshAction:(id)sender {
+    if (self.disc && self.disc.source == CDDiscSourceDemo) {
+        self.disc = nil;
+        self.discSignature = nil;
+    }
+    [self refreshDrivesAndDisc:YES];
+}
+
+- (void)refreshDrivesAndDisc:(BOOL)force {
+    if (self.isRipping) return;
+
+    NSArray<CDDrive *> *drives = [CDScanner drives];
+    self.drives = [drives mutableCopy];
+    [self reloadDrivePopup];
+
+    CDDrive *drive = nil;
+    NSInteger selected = self.drivePopup.indexOfSelectedItem;
+    if (selected >= 0 && selected < (NSInteger)self.drives.count) drive = self.drives[selected];
+
+    NSArray<CDAudioMount *> *mounts = [CDScanner audioMounts];
+    CDDisc *disc = nil;
+    if (mounts.count) {
+        disc = [CDScanner discFromMount:mounts[0]];
+        if (disc) {
+            for (CDDrive *candidate in self.drives) {
+                if ([candidate.bsd isEqualToString:disc.deviceBSD]) {
+                    [self.drivePopup selectItemAtIndex:[self.drives indexOfObject:candidate]];
+                    break;
+                }
+            }
+        }
+    }
+    if (!disc && drive.hasMedia) {
+        disc = [CDScanner directDiscForDrive:drive];
+    }
+
+    if (disc) {
+        NSString *signature = disc.signature;
+        if (![signature isEqualToString:self.discSignature ?: @""] || force) {
+            self.discSignature = signature;
+            self.disc = disc;
+            self.albumField.stringValue = [disc.name isEqualToString:@"音频 CD"] ? @"" : disc.name;
+            self.artistField.stringValue = @"";
+            [self.selectedTracks removeAllObjects];
+            for (CDTrack *track in disc.tracks) {
+                if (track.isAudio) [self.selectedTracks addObject:@(track.number)];
+            }
+            [self logLine:[NSString stringWithFormat:@"检测到音频光盘：%lu 首曲目，总时长 %@",
+                           (unsigned long)disc.tracks.count, disc.totalDurationText] level:CDRipLogInfo];
+            [self updateDiscHeader];
+            [self.table reloadData];
+        }
+    } else if (self.disc) {
+        self.disc = nil;
+        self.discSignature = nil;
+        [self.selectedTracks removeAllObjects];
+        [self updateDiscHeader];
+        [self.table reloadData];
+        self.statusLabel.stringValue = @"等待光盘…";
+    }
+}
+
+- (void)reloadDrivePopup {
+    NSInteger selected = self.drivePopup.indexOfSelectedItem;
+    [self.drivePopup removeAllItems];
+    for (CDDrive *drive in self.drives) {
+        [self.drivePopup addItemWithTitle:[NSString stringWithFormat:@"%@  ·  %@", drive.displayName,
+                                           drive.hasMedia ? @"有光盘" : @"无光盘"]];
+    }
+    if (self.drivePopup.numberOfItems == 0) {
+        [self.drivePopup addItemWithTitle:@"未检测到光驱"];
+    } else if (selected >= 0 && selected < (NSInteger)self.drives.count) {
+        [self.drivePopup selectItemAtIndex:selected];
+    }
+}
+
+- (void)updateDiscHeader {
+    if (!self.disc) {
+        self.discTitleLabel.stringValue = @"未检测到音频光盘";
+        self.metaLabel.stringValue = @"插入音乐 CD 后自动识别";
+        return;
+    }
+    self.discTitleLabel.stringValue = self.albumField.stringValue.length ? self.albumField.stringValue : self.disc.name;
+    NSString *source = self.disc.source == CDDiscSourceMounted ? @"系统卷读取" :
+                       self.disc.source == CDDiscSourceDirect ? @"直接读取" : @"演示音频";
+    self.metaLabel.stringValue = [NSString stringWithFormat:@"%lu 首 · %@ · %@",
+                                  (unsigned long)self.disc.tracks.count, self.disc.totalDurationText, source];
+}
+
+- (void)driveChanged:(id)sender {
+    [self refreshDrivesAndDisc:YES];
+}
+
+#pragma mark - 表格
+
+- (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
+    return (NSInteger)self.disc.tracks.count;
+}
+
+- (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)tableColumn row:(NSInteger)row {
+    if (row < 0 || row >= (NSInteger)self.disc.tracks.count) return nil;
+    CDTrack *track = self.disc.tracks[row];
+    NSString *identifier = tableColumn.identifier;
+
+    NSTableCellView *cell = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, tableColumn.width, 28)];
+
+    if ([identifier isEqualToString:@"select"]) {
+        NSButton *check = [[NSButton alloc] initWithFrame:NSMakeRect(4, 4, 20, 20)];
+        [check setButtonType:NSSwitchButton];
+        check.title = @"";
+        check.tag = row;
+        check.state = [self.selectedTracks containsObject:@(track.number)] ? NSControlStateValueOn : NSControlStateValueOff;
+        check.target = self;
+        check.action = @selector(toggleTrack:);
+        [cell addSubview:check];
+        return cell;
+    }
+
+    NSTextField *label = [self label:@"" frame:NSMakeRect(2, 5, tableColumn.width - 6, 18)
+                               size:11 weight:NSFontWeightRegular color:[NSColor labelColor]];
+    if ([identifier isEqualToString:@"num"]) {
+        label.stringValue = [NSString stringWithFormat:@"%02ld", (long)track.number];
+        label.textColor = [NSColor secondaryLabelColor];
+        label.font = [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular];
+    } else if ([identifier isEqualToString:@"title"]) {
+        NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(2, 3, tableColumn.width - 6, 22)];
+        field.bordered = NO;
+        field.drawsBackground = NO;
+        field.editable = !self.isRipping;
+        field.font = [NSFont systemFontOfSize:12];
+        field.stringValue = track.title ?: @"";
+        field.tag = row;
+        field.delegate = self;
+        [cell addSubview:field];
+        return cell;
+    } else if ([identifier isEqualToString:@"duration"]) {
+        label.stringValue = track.durationText;
+        label.alignment = NSTextAlignmentRight;
+        label.textColor = [NSColor secondaryLabelColor];
+        label.font = [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular];
+    } else if ([identifier isEqualToString:@"state"]) {
+        switch (track.state) {
+            case CDTrackStateIdle: label.stringValue = @"等待"; label.textColor = [NSColor tertiaryLabelColor]; break;
+            case CDTrackStateWorking:
+                label.stringValue = [NSString stringWithFormat:@"抓取中 %.0f%%", track.progress * 100];
+                label.textColor = [NSColor systemBlueColor];
+                break;
+            case CDTrackStateDone: label.stringValue = @"已完成"; label.textColor = [NSColor systemGreenColor]; break;
+            case CDTrackStateWarning: label.stringValue = track.note ?: @"有错误"; label.textColor = [NSColor systemOrangeColor]; break;
+            case CDTrackStateFailed: label.stringValue = @"失败"; label.textColor = [NSColor systemRedColor]; break;
+        }
+        label.font = [NSFont systemFontOfSize:9.5];
+    }
+    [cell addSubview:label];
+    return cell;
+}
+
+- (void)toggleTrack:(NSButton *)sender {
+    NSInteger row = sender.tag;
+    if (row < 0 || row >= (NSInteger)self.disc.tracks.count) return;
+    CDTrack *track = self.disc.tracks[row];
+    if (sender.state == NSControlStateValueOn) {
+        [self.selectedTracks addObject:@(track.number)];
+    } else {
+        [self.selectedTracks removeObject:@(track.number)];
+    }
+}
+
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    NSTextField *field = notification.object;
+    if (field.tag < 0 || field.tag >= (NSInteger)self.disc.tracks.count) return;
+    CDTrack *track = self.disc.tracks[field.tag];
+    track.title = field.stringValue;
+}
+
+#pragma mark - 设置变更
+
+- (void)settingsChanged:(id)sender {
+    self.format = (CDRipFormat)self.formatPopup.indexOfSelectedItem;
+    self.engine = (CDRipEngine)self.enginePopup.indexOfSelectedItem;
+    NSInteger speedIndex = self.speedPopup.indexOfSelectedItem;
+    NSArray *speedValues = @[@1, @2, @4, @8, @16, @24, @32, @48, @0];
+    if (speedIndex >= 0 && speedIndex < (NSInteger)speedValues.count) {
+        self.speedMultiple = [speedValues[speedIndex] integerValue];
+    }
+    self.makeCue = self.cueCheck.state == NSControlStateValueOn;
+    self.makeLog = self.logCheck.state == NSControlStateValueOn;
+
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setInteger:self.format forKey:@"legacyFormat"];
+    [defaults setInteger:self.engine forKey:@"legacyEngine"];
+    [defaults setInteger:self.speedMultiple forKey:@"legacySpeed"];
+    [defaults setBool:self.makeCue forKey:@"legacyMakeCue"];
+    [defaults setBool:self.makeLog forKey:@"legacyMakeLog"];
+}
+
+- (void)chooseFolder:(id)sender {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseDirectories = YES;
+    panel.canChooseFiles = NO;
+    panel.canCreateDirectories = YES;
+    panel.prompt = @"选择";
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSInteger result) {
+        if (result == NSModalResponseOK && panel.URL) {
+            self.outputPath = panel.URL.path;
+            self.outputLabel.stringValue = [self abbreviatedPath:self.outputPath];
+            [[NSUserDefaults standardUserDefaults] setObject:self.outputPath forKey:@"outputDirectory"];
+        }
+    }];
+}
+
+#pragma mark - 弹出光盘
+
+- (void)ejectDisc:(id)sender {
+    if (self.isRipping) return;
+    NSString *bsd = self.disc.deviceBSD;
+    if (!bsd.length) {
+        NSBeep();
+        return;
+    }
+    NSTask *task = [[NSTask alloc] init];
+    task.launchPath = @"/usr/sbin/diskutil";
+    task.arguments = @[@"eject", bsd];
+    @try { [task launch]; } @catch (NSException *e) {}
+    [task waitUntilExit];
+    if (task.terminationStatus != 0) {
+        NSTask *drutil = [[NSTask alloc] init];
+        drutil.launchPath = @"/usr/bin/drutil";
+        drutil.arguments = @[@"eject", @"-drive", @"1"];
+        @try { [drutil launch]; } @catch (NSException *e) {}
+        [drutil waitUntilExit];
+    }
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{ [self refreshDrivesAndDisc:YES]; });
+}
+
+#pragma mark - 抓取
+
+- (void)startRip:(id)sender {
+    if (self.isRipping) return;
+    if (!self.disc) { NSBeep(); return; }
+    [self settingsChanged:nil];
+
+    NSMutableArray<CDTrack *> *tracks = [NSMutableArray array];
+    for (CDTrack *track in self.disc.tracks) {
+        if (track.isAudio && [self.selectedTracks containsObject:@(track.number)]) [tracks addObject:track];
+    }
+    if (tracks.count == 0) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = @"请至少选择一首曲目";
+        [alert beginSheetModalForWindow:self.window completionHandler:nil];
+        return;
+    }
+
+    for (CDTrack *track in tracks) {
+        track.state = CDTrackStateIdle;
+        track.progress = 0;
+        track.note = nil;
+    }
+    [self.table reloadData];
+    self.isRipping = YES;
+    self.startButton.hidden = YES;
+    self.cancelButton.hidden = NO;
+    self.progress.doubleValue = 0;
+    self.statusLabel.stringValue = @"准备抓取…";
+
+    CDRipRequest *request = [[CDRipRequest alloc] init];
+    request.disc = self.disc;
+    request.tracks = tracks;
+    request.album = self.albumField.stringValue.length ? self.albumField.stringValue : self.disc.name;
+    request.artist = self.artistField.stringValue;
+    request.outputDirectory = [NSURL fileURLWithPath:self.outputPath isDirectory:YES];
+    request.format = self.format;
+    request.speedMultiple = self.speedMultiple;
+    request.engine = self.engine;
+    NSInteger driveIndex = self.drivePopup.indexOfSelectedItem;
+    request.driveIndex = driveIndex >= 0 ? driveIndex : 0;
+    request.driveName = self.drives.count ? [self.drives[request.driveIndex < (NSInteger)self.drives.count ? request.driveIndex : 0] displayName] : @"未知";
+    request.mountPath = self.disc.mountPath;
+    request.deviceBSD = self.disc.deviceBSD;
+    request.makeCue = self.makeCue;
+    request.makeLog = self.makeLog;
+    request.isDemo = self.disc.source == CDDiscSourceDemo;
+
+    [self logLine:[NSString stringWithFormat:@"开始抓取 %lu 首曲目 · %@ · 倍速 %@",
+                   (unsigned long)tracks.count, [CDRipper formatTitle:self.format],
+                   self.speedMultiple == 0 ? @"最大" : [NSString stringWithFormat:@"%ld×", (long)self.speedMultiple]]
+             level:CDRipLogInfo];
+
+    self.ripper = [[CDRipper alloc] init];
+    [self.ripper startWithRequest:request delegate:self];
+}
+
+- (void)cancelRip:(id)sender {
+    [self logLine:@"正在取消…" level:CDRipLogWarning];
+    self.statusLabel.stringValue = @"正在取消…";
+    [self.ripper cancel];
+}
+
+#pragma mark - CDRipDelegate
+
+- (void)ripperLog:(NSString *)text level:(CDRipLogLevel)level {
+    [self logLine:text level:level];
+}
+
+- (void)ripperTrack:(NSInteger)number progress:(double)progress {
+    NSInteger row = [self rowForTrack:number];
+    if (row < 0) return;
+    CDTrack *track = self.disc.tracks[row];
+    track.progress = progress;
+    track.state = CDTrackStateWorking;
+    [self.table reloadDataForRowIndexes:[NSIndexSet indexSetWithIndex:row]
+                         columnIndexes:[NSIndexSet indexSetWithIndex:4]];
+}
+
+- (void)ripperTrack:(NSInteger)number state:(CDTrackState)state note:(NSString *)note {
+    NSInteger row = [self rowForTrack:number];
+    if (row < 0) return;
+    CDTrack *track = self.disc.tracks[row];
+    track.state = state;
+    track.note = note;
+    if (state == CDTrackStateDone && note.length == 40) track.sha1 = note;
+    [self.table reloadDataForRowIndexes:[NSIndexSet indexSetWithIndex:row]
+                         columnIndexes:[NSIndexSet indexSetWithIndex:4]];
+}
+
+- (void)ripperOverall:(double)progress {
+    self.progress.doubleValue = progress;
+}
+
+- (void)ripperStatus:(NSString *)status {
+    self.statusLabel.stringValue = status;
+}
+
+- (void)ripperFinished:(BOOL)success message:(NSString *)message artifacts:(NSArray<CDRipArtifact *> *)artifacts {
+    self.isRipping = NO;
+    self.startButton.hidden = NO;
+    self.cancelButton.hidden = YES;
+    self.statusLabel.stringValue = success ? @"抓取完成" : message;
+    self.progress.doubleValue = success ? 1 : 0;
+    self.lastOutput = self.outputPath;
+    [self.table reloadData];
+
+    if (success) {
+        [self logLine:[NSString stringWithFormat:@"完成：%lu 首曲目，输出到 %@",
+                       (unsigned long)artifacts.count, self.outputPath] level:CDRipLogSuccess];
+    } else {
+        [self logLine:message level:CDRipLogError];
+    }
+}
+
+- (NSInteger)rowForTrack:(NSInteger)number {
+    for (NSUInteger i = 0; i < self.disc.tracks.count; i++) {
+        if (self.disc.tracks[i].number == number) return (NSInteger)i;
+    }
+    return -1;
+}
+
+#pragma mark - 日志
+
+- (void)logLine:(NSString *)text level:(CDRipLogLevel)level {
+    if (!text.length) return;
+    NSColor *color = level == CDRipLogError ? [NSColor systemRedColor] :
+                     level == CDRipLogWarning ? [NSColor systemOrangeColor] :
+                     level == CDRipLogSuccess ? [NSColor systemGreenColor] : [NSColor labelColor];
+    NSDictionary *attributes = @{NSForegroundColorAttributeName: color,
+                                 NSFontAttributeName: [NSFont userFixedPitchFontOfSize:10]};
+    NSAttributedString *line = [[NSAttributedString alloc] initWithString:[text stringByAppendingString:@"\n"]
+                                                               attributes:attributes];
+    [[self.logView textStorage] appendAttributedString:line];
+    [self.logView scrollToEndOfDocument:nil];
+}
+
+- (void)toggleLog:(id)sender {
+    self.logVisible = !self.logVisible;
+    self.logScroll.hidden = !self.logVisible;
+    if (self.logVisible) [self.logView scrollToEndOfDocument:nil];
+}
+
+#pragma mark - 演示
+
+- (void)loadDemoDisc {
+    CDDisc *disc = [CDDemoData disc];
+    self.disc = disc;
+    self.discSignature = disc.signature;
+    self.albumField.stringValue = disc.name;
+    self.artistField.stringValue = @"CD Ripper Demo";
+    [self.selectedTracks removeAllObjects];
+    for (CDTrack *track in disc.tracks) [self.selectedTracks addObject:@(track.number)];
+    [self.table reloadData];
+    [self updateDiscHeader];
+    self.statusLabel.stringValue = @"演示模式：输出为模拟音频";
+    [self logLine:@"已加载演示光盘（12 首曲目）" level:CDRipLogInfo];
+}
+
+#pragma mark - 更新
+
+- (void)updateStatusChanged:(NSString *)status {
+    self.updateStatusLabel.stringValue = status ?: @"";
+}
+
+- (void)updateAvailableVersion:(NSString *)version notes:(NSString *)notes assetName:(NSString *)assetName
+                   downloadURL:(NSURL *)downloadURL pageURL:(NSURL *)pageURL {
+    self.updateButton.title = [NSString stringWithFormat:@"发现新版本 %@", version];
+    self.updateButton.hidden = NO;
+    self.installButton.enabled = YES;
+    self.pageButton.enabled = YES;
+    if (notes.length) {
+        self.notesView.string = notes;
+    }
+}
+
+- (void)updateDownloadProgress:(double)progress {
+    self.updateProgress.hidden = NO;
+    self.updateProgress.doubleValue = progress;
+}
+
+- (void)updateInstalling:(BOOL)installing {
+    self.installButton.enabled = !installing;
+    if (!installing) self.updateProgress.hidden = YES;
+}
+
+- (void)checkForUpdates:(id)sender {
+    [self.updates checkManual:YES];
+}
+
+- (void)openSettings:(id)sender {
+    if (self.settingsView) {
+        [self.window makeKeyAndOrderFront:nil];
+        return;
+    }
+
+    NSView *sheet = [[CDFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 500, 430)];
+    self.settingsView = sheet;
+
+    NSTextField *title = [self label:@"设置" frame:NSMakeRect(18, 14, 200, 22)
+                                size:15 weight:NSFontWeightSemibold color:[NSColor labelColor]];
+    [sheet addSubview:title];
+
+    NSTextField *version = [self label:[NSString stringWithFormat:@"版本 %@ · 支持 macOS 10.11 及以上", self.versionString]
+                                 frame:NSMakeRect(18, 40, 400, 16) size:10 color:[NSColor secondaryLabelColor]];
+    [sheet addSubview:version];
+
+    self.autoCheckBox = [self checkbox:@"自动检查更新（每天最多一次）" frame:NSMakeRect(18, 70, 300, 20)
+                               checked:self.updates.autoCheck];
+    [self.autoCheckBox setTarget:self];
+    [self.autoCheckBox setAction:@selector(autoCheckChanged:)];
+    [sheet addSubview:self.autoCheckBox];
+
+    self.updateStatusLabel = [self label:self.updates.status.length ? self.updates.status : @"当前已是最新版本"
+                                   frame:NSMakeRect(18, 98, 460, 18) size:10 color:[NSColor secondaryLabelColor]];
+    [sheet addSubview:self.updateStatusLabel];
+
+    self.checkButton = [[NSButton alloc] initWithFrame:NSMakeRect(18, 124, 100, 28)];
+    self.checkButton.bezelStyle = NSBezelStyleRounded;
+    self.checkButton.title = @"检查更新";
+    self.checkButton.target = self;
+    self.checkButton.action = @selector(checkForUpdates:);
+    [sheet addSubview:self.checkButton];
+
+    self.installButton = [[NSButton alloc] initWithFrame:NSMakeRect(126, 124, 160, 28)];
+    self.installButton.bezelStyle = NSBezelStyleRounded;
+    self.installButton.title = @"下载并安装";
+    self.installButton.target = self;
+    self.installButton.action = @selector(installUpdate:);
+    self.installButton.enabled = NO;
+    [sheet addSubview:self.installButton];
+
+    self.pageButton = [[NSButton alloc] initWithFrame:NSMakeRect(294, 124, 90, 28)];
+    self.pageButton.bezelStyle = NSBezelStyleRounded;
+    self.pageButton.title = @"发布页";
+    self.pageButton.target = self;
+    self.pageButton.action = @selector(openReleasePage:);
+    self.pageButton.enabled = NO;
+    [sheet addSubview:self.pageButton];
+
+    self.updateProgress = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(18, 160, 460, 8)];
+    self.updateProgress.style = NSProgressIndicatorStyleBar;
+    self.updateProgress.indeterminate = NO;
+    self.updateProgress.minValue = 0;
+    self.updateProgress.maxValue = 1;
+    self.updateProgress.hidden = YES;
+    [sheet addSubview:self.updateProgress];
+
+    NSScrollView *notesScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(18, 176, 460, 110)];
+    notesScroll.borderType = NSBezelBorder;
+    notesScroll.hasVerticalScroller = YES;
+    self.notesView = [[NSTextView alloc] initWithFrame:notesScroll.bounds];
+    self.notesView.editable = NO;
+    self.notesView.font = [NSFont userFixedPitchFontOfSize:9.5];
+    notesScroll.documentView = self.notesView;
+    [sheet addSubview:notesScroll];
+
+    NSArray *tools = @[@"打开输出文件夹", @"打开演示光盘", @"硬件诊断", @"关于"];
+    SEL actions[] = {@selector(revealOutput:), @selector(demoAction:), @selector(diagnostics:), @selector(about:)};
+    CGFloat x = 18;
+    for (NSUInteger i = 0; i < tools.count; i++) {
+        NSButton *button = [[NSButton alloc] initWithFrame:NSMakeRect(x, 300, 110, 28)];
+        button.bezelStyle = NSBezelStyleRounded;
+        button.title = tools[i];
+        button.font = [NSFont systemFontOfSize:11];
+        button.target = self;
+        button.action = actions[i];
+        [sheet addSubview:button];
+        x += 116;
+    }
+
+    NSTextField *tip = [self label:@"更新源：github.com/guhong-gu/cd-ripper · 只使用 HTTPS，不上传数据"
+                             frame:NSMakeRect(18, 344, 460, 16) size:9 color:[NSColor tertiaryLabelColor]];
+    [sheet addSubview:tip];
+
+    NSButton *close = [[NSButton alloc] initWithFrame:NSMakeRect(420, 384, 60, 28)];
+    close.bezelStyle = NSBezelStyleRounded;
+    close.title = @"关闭";
+    close.target = self;
+    close.action = @selector(closeSettings:);
+    [sheet addSubview:close];
+
+    [self.window beginSheet:(NSWindow *)[self sheetWindowWithView:sheet] completionHandler:nil];
+}
+
+- (NSWindow *)sheetWindowWithView:(NSView *)view {
+    NSWindow *sheet = [[NSWindow alloc] initWithContentRect:view.bounds
+                                                  styleMask:NSWindowStyleMaskTitled
+                                                    backing:NSBackingStoreBuffered
+                                                      defer:NO];
+    sheet.contentView = view;
+    sheet.title = @"设置";
+    return sheet;
+}
+
+- (void)closeSettings:(id)sender {
+    [self.window endSheet:self.window.attachedSheet];
+    self.settingsView = nil;
+}
+
+- (void)autoCheckChanged:(id)sender {
+    self.updates.autoCheck = self.autoCheckBox.state == NSControlStateValueOn;
+}
+
+- (void)installUpdate:(id)sender {
+    [self.updates installUpdate];
+}
+
+- (void)openReleasePage:(id)sender {
+    [self.updates openReleasePage];
+}
+
+- (void)revealOutput:(id)sender {
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:self.lastOutput ?: self.outputPath]];
+}
+
+- (void)demoAction:(id)sender {
+    [self closeSettings:nil];
+    [self loadDemoDisc];
+}
+
+- (void)about:(id)sender {
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"CD 抓轨（Intel 兼容版）";
+    alert.informativeText = [NSString stringWithFormat:@"版本 %@\n基于 AppKit，支持 macOS 10.11–最新。\nMIT License", self.versionString];
+    [alert beginSheetModalForWindow:self.window completionHandler:nil];
+}
+
+- (void)diagnostics:(id)sender {
+    [self closeSettings:nil];
+    if (!self.logVisible) [self toggleLog:nil];
+    [self logLine:@"硬件诊断" level:CDRipLogInfo];
+    [self logLine:[NSString stringWithFormat:@"光驱数量：%lu", (unsigned long)self.drives.count] level:CDRipLogInfo];
+    for (CDDrive *drive in self.drives) {
+        [self logLine:[NSString stringWithFormat:@"[%ld] %@  bsd=%@  media=%@",
+                       (long)drive.index, drive.displayName, drive.bsd.length ? drive.bsd : @"-",
+                       drive.hasMedia ? @"有光盘" : @"无光盘"] level:CDRipLogInfo];
+    }
+    if (!self.disc) {
+        [self logLine:@"没有可诊断的音频光盘" level:CDRipLogWarning];
+        return;
+    }
+    [self logLine:[NSString stringWithFormat:@"光盘：%@，%lu 首，%@",
+                   self.disc.name, (unsigned long)self.disc.tracks.count, self.disc.totalDurationText]
+            level:CDRipLogInfo];
+}
+
+#pragma mark - 快照
+
+- (void)captureSnapshotTo:(NSString *)path {
+    NSView *view = self.window.contentView;
+    NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+    NSData *data = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    [data writeToFile:path atomically:YES];
+    NSLog(@"snapshot: %@", path);
+}
+
+- (void)showWindow {
+    [self.window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+
+@end

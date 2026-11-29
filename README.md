@@ -15,14 +15,14 @@
 
 ## 系统要求
 
-| 芯片 | 系统版本 | 支持 |
-| --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | ✅ 原生 |
-| Intel（2012 年及以后，能升级 Catalina 的机型） | macOS 10.15 Catalina 及以上 | ✅ 原生（x86_64） |
-| Intel | macOS 10.14 Mojave 及更早 | ❌（SwiftUI 不存在，需要 AppKit 重写界面） |
+| 芯片 | 系统版本 | 安装包 | 界面 |
+| --- | --- | --- | --- |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `CDRipper-1.3.0-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `CDRipper-1.3.0-x86_64.dmg` | AppKit（Objective-C） |
+| Intel | macOS 10.10 及更早 | ❌ | — |
 
-发布包是 Universal 2：Apple Silicon 走 arm64 切片（最低 11.0），Intel 走 x86_64 切片（最低 10.15）。
-Catalina 上没有 SF Symbols，界面图标会自动降级为文本字形。
+两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
+因此 Intel 可以一直下探到 10.11；功能（双引擎、倍速、CUE/日志、自动更新、演示、诊断）保持一致。
 
 ## 功能
 
@@ -42,7 +42,8 @@ Catalina 上没有 SF Symbols，界面图标会自动降级为文本字形。
   - 双击/直接编辑专辑、艺术家、每首曲目名；文件名按 `NN - 曲名.ext` 生成。
   - 可选生成 `.cue` 索引与 `.log` 抓轨日志（引擎、倍速、时长、每首 PCM SHA1、重读次数）。
 - **自动更新**：在「设置」里可以开关自动检查更新；发现新版本可一键下载、替换并重启。
-  更新只查询 GitHub Releases，不上传任何数据。
+  更新只查询 GitHub Releases，不上传任何数据；会按芯片选择对应架构的 DMG。
+- **两套原生界面**：Apple Silicon 用 SwiftUI，Intel 用 Objective-C + AppKit（支持 macOS 10.11+）。
 - **演示模式**：没有光驱也能完整体验界面与抓取流程（输出为 12 秒模拟音频）。
 - **硬件诊断**：菜单「文件 → 硬件诊断」（或 `--hwtest`）会打印光驱、TOC、倍速读写、
   音频读取的检测结果，方便排查“为什么没识别到光驱”。
@@ -50,6 +51,10 @@ Catalina 上没有 SF Symbols，界面图标会自动降级为文本字形。
 深色外观：
 
 ![深色界面](docs/ui-dark.png)
+
+Intel / AppKit 版（macOS 10.11+）：
+
+![Intel AppKit 版](docs/legacy.png)
 
 ![空状态](docs/ui-empty.png)
 
@@ -61,8 +66,8 @@ Catalina 上没有 SF Symbols，界面图标会自动降级为文本字形。
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `CDRipper-1.2.1-arm64.dmg` |
-| Intel | `CDRipper-1.2.1-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `CDRipper-1.3.0-arm64.dmg` |
+| Intel | `CDRipper-1.3.0-x86_64.dmg` |
 
 打开 DMG，把 `CDRipper.app` 拖进 Applications 文件夹即可。DMG 里已放好 Applications 快捷方式。
 - 也可以从源码自行编译，见[从源码构建](#从源码构建)。
@@ -94,6 +99,7 @@ Catalina 上没有 SF Symbols，界面图标会自动降级为文本字形。
 
 - 首次启动后会在后台检查一次（每天最多一次），只有发现新版本时才提示，不会自动安装。
 - 会根据当前芯片自动选择对应的 DMG（arm64 / x86_64），不会装错架构。
+- 下载时设置面板会显示实时进度；GitHub API 限流（403）等情况会给出明确提示。
 - 点击右上角齿轮打开「设置」，可以：
   - 开关「自动检查更新」
   - 手动「检查更新」
@@ -157,13 +163,16 @@ git clone https://github.com/guhong-gu/cd-ripper.git
 cd cd-ripper
 
 ./build.sh            # 同时构建两个 DMG
-./build.sh arm64      # 只构建 Apple Silicon
-./build.sh x86_64     # 只构建 Intel
+./build.sh arm64      # SwiftUI 版（macOS 11.0+）
+./build.sh x86_64     # AppKit 兼容版（macOS 10.11+）
 
 # 产物：
 # dist/CDRipper-<版本>-arm64.dmg
 # dist/CDRipper-<版本>-x86_64.dmg
 ```
+
+arm64 用 `swiftc` 编译 `Sources/App`；x86_64 用 `clang -fobjc-arc` 编译 `Sources/Legacy`，
+两者共用 `Sources/CSD` 里的 C 光驱层。
 
 构建脚本会分别编译两个架构的 C 底层（IOKit / CD ioctl）与 Swift 应用，做 ad-hoc 签名，
 再用 `hdiutil` 打成带 Applications 快捷方式的 DMG。
@@ -196,7 +205,14 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
 │   ├── CSD/                    # C 底层：光驱枚举、TOC、倍速、音频读数
 │   │   ├── cd_drive.h
 │   │   └── cd_drive.c
-│   └── App/                    # Swift / SwiftUI
+│   ├── Legacy/                 # Objective-C + AppKit（Intel，10.11+）
+│   │   ├── main.m
+│   │   ├── CDAppDelegate.m
+│   │   ├── CDMainController.m
+│   │   ├── CDScanner.m
+│   │   ├── CDRipper.m
+│   │   └── CDUpdateManager.m
+│   └── App/                    # Swift / SwiftUI（arm64）
 │       ├── main.swift          # 入口、菜单、快照、CLI
 │       ├── AppModel.swift      # 界面状态与动作
 │       ├── Scanner.swift       # 光驱 / cddafs 挂载 / CD-Text
@@ -221,6 +237,8 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
   通过 `getmntinfo` 识别并读取 AIFF 音轨。
 - **读 TOC**：读取 `IOCDMedia` 的 `"TOC"` 属性（`CDTOC` 结构，含 A0/A1/A2 描述符），
   把 M:S:F 转成 LBA，得到每轨起始扇区与时长；控制位 bit2 用于区分音频轨/数据轨。
+- **两套界面**：ARM 版是 SwiftUI（`Sources/App`），Intel 版是 Objective-C + AppKit（`Sources/Legacy`），
+  共用 C 层；两版都实现了自动更新与抓取日志。
 - **读音频**：`/dev/rdiskN` 上的 `DKIOCCDREAD`，`sectorType = kCDSectorTypeCDDA`、
   `sectorArea = kCDSectorAreaUser`，每扇区 2352 字节；CD 音频为大端 16bit，写入 WAV 时转换为小端。
 - **倍速**：`DKIOCCDSETSPEED`（参数按 KB/s，1× = 176 KB/s），失败时尝试按“倍速”单位再设一次，
@@ -237,9 +255,9 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
   直读路径通过 ioctl 读取，错误以重试和补静音处理，日志中会如实记录。
 - 曲目名优先使用 CD-Text（系统提供时），其次从挂载的音轨文件名推断；
   没有接入 MusicBrainz 等在线元数据服务。
-- 最低支持 **macOS 10.15 Catalina**（x86_64）/ **macOS 11 Big Sur**（arm64）；
-  macOS 10.14 及更早没有 SwiftUI，需要换成 AppKit 重写界面才能支持。
-- Catalina 上 SF Symbols 不可用，图标会降级为等宽文本字形，功能不受影响。
+- Apple Silicon 最低 **macOS 11 Big Sur**（SwiftUI 版）；Intel 最低 **macOS 10.11 El Capitan**（AppKit 版）。
+  macOS 10.10 及更早不再支持（当前 Xcode 工具链对 ARC 的最低部署目标限制）。
+- Intel 版使用 AppKit，界面细节与 ARM 版不完全一致（原生控件、无 SwiftUI 动画），功能一致。
 - 自动更新下载的是 GitHub Release 里的 zip；升级后 App 仍是 ad-hoc 签名。
 - 部分把光驱设置为“忽略”的光盘不会出现在 Finder，但直读模式依然可用。
 

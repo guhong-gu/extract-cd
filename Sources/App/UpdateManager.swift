@@ -24,6 +24,7 @@ final class UpdateManager: ObservableObject {
     @Published var available: UpdateInfo?
     @Published var status: String = ""
     @Published var downloadProgress: Double = 0
+    private var progressObservation: NSKeyValueObservation?
     @Published var lastError: String?
 
     @Published var autoCheck: Bool {
@@ -87,7 +88,13 @@ final class UpdateManager: ObservableObject {
             guard let self else { return }
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                 DispatchQueue.main.async {
-                    self.finish(status: "检查更新失败：HTTP \(http.statusCode)", manual: manual)
+                    let hint: String
+                    switch http.statusCode {
+                    case 403: hint = "检查更新失败：GitHub API 访问受限（403，可能是频率限制），请稍后再试"
+                    case 404: hint = "检查更新失败：找不到发布信息（404）"
+                    default:  hint = "检查更新失败：HTTP \(http.statusCode)"
+                    }
+                    self.finish(status: hint, manual: manual)
                 }
                 return
             }
@@ -181,7 +188,7 @@ final class UpdateManager: ObservableObject {
 
         var request = URLRequest(url: downloadURL)
         request.timeoutInterval = 120
-        downloadTask = session.downloadTask(with: request) { [weak self] temporaryURL, response, error in
+        let task = session.downloadTask(with: request) { [weak self] temporaryURL, response, error in
             guard let self else { return }
             if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
                 DispatchQueue.main.async {
@@ -193,11 +200,16 @@ final class UpdateManager: ObservableObject {
             guard let temporaryURL, error == nil else {
                 DispatchQueue.main.async {
                     self.isInstalling = false
+                    self.downloadProgress = 0
+                    self.progressObservation?.invalidate()
+                    self.progressObservation = nil
                     self.status = "下载失败：\(error?.localizedDescription ?? "未知错误")"
                 }
                 return
             }
 
+            self.progressObservation?.invalidate()
+            self.progressObservation = nil
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
                     let prepared = try Self.prepareBundle(zip: temporaryURL, version: info.version)

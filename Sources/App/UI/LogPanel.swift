@@ -15,9 +15,6 @@ struct LogPanel: View {
                 Text("\(model.logs.count)")
                     .font(.system(size: 9.5, design: .monospaced))
                     .foregroundColor(Theme.tertiaryText)
-                Text("· 最新在上")
-                    .font(.system(size: 9))
-                    .foregroundColor(Theme.tertiaryText)
                 Spacer()
                 IconButton(systemName: "trash", help: "清空日志") {
                     model.logs.removeAll()
@@ -31,24 +28,33 @@ struct LogPanel: View {
 
             Rectangle().fill(Theme.divider).frame(height: 1)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(model.logs.reversed())) { entry in
-                        HStack(alignment: .top, spacing: 7) {
-                            Text(Fmt.clock(entry.time))
-                                .foregroundColor(Theme.tertiaryText)
-                            Text(entry.text)
-                                .foregroundColor(color(for: entry.level))
-                                .fixedSize(horizontal: false, vertical: true)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(model.logs) { entry in
+                            HStack(alignment: .top, spacing: 7) {
+                                Text(Fmt.clock(entry.time))
+                                    .foregroundColor(Theme.tertiaryText)
+                                Text(entry.text)
+                                    .foregroundColor(color(for: entry.level))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .font(.system(size: 10, design: .monospaced))
+                            .id(entry.id)
                         }
-                        .font(.system(size: 10, design: .monospaced))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                }
+                .onChange(of: model.logs.count) { _ in
+                    guard let last = model.logs.last else { return }
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
+                .selectableText()
             }
-            .selectableText()
         }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)

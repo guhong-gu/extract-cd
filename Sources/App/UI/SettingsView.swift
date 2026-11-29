@@ -10,18 +10,19 @@ struct SettingsView: View {
             header
             Rectangle().fill(Theme.divider).frame(height: 1)
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 updateSection
                 Rectangle().fill(Theme.divider).frame(height: 1)
                 toolsSection
+                Rectangle().fill(Theme.divider).frame(height: 1)
+                tipsSection
                 Spacer(minLength: 0)
-                Text("基于 MIT 协议开源 · github.com/\(UpdateManager.repository)")
-                    .font(.system(size: 9))
-                    .foregroundColor(Theme.tertiaryText)
+                Rectangle().fill(Theme.divider).frame(height: 1)
+                aboutSection
             }
             .padding(18)
         }
-        .frame(width: 500, height: 408)
+        .frame(width: 500, height: 470)
         .background(Theme.windowTop)
     }
 
@@ -31,7 +32,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("CD 抓轨")
                     .font(.system(size: 14, weight: .semibold))
-                Text("版本 \(updates.currentVersion) · 支持 macOS 10.15 及以上")
+                Text("版本 \(updates.currentVersion) · Apple Silicon 版")
                     .font(.system(size: 10))
                     .foregroundColor(.secondary)
             }
@@ -45,7 +46,7 @@ struct SettingsView: View {
     }
 
     private var updateSection: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("更新")
                     .font(.system(size: 11, weight: .semibold))
@@ -60,7 +61,7 @@ struct SettingsView: View {
                 .toggleStyle(.checkbox)
                 .font(.system(size: 11.5))
 
-            Text("每天最多检查一次；发现新版本时只提示，由你决定是否下载安装。")
+            Text("每天最多检查一次；发现新版本只提示，由你决定是否安装。")
                 .font(.system(size: 9.5))
                 .foregroundColor(Theme.tertiaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -76,14 +77,32 @@ struct SettingsView: View {
                         updates.install(info)
                     }
                     .disabled(updates.isInstalling)
-
-                    Button("发布页") {
-                        updates.openReleasePage(info)
-                    }
+                    Button("发布页") { updates.openReleasePage(info) }
                 }
                 Spacer()
             }
             .font(.system(size: 11))
+
+            if updates.isInstalling {
+                HStack(spacing: 8) {
+                    RoundedProgressBar(value: updates.downloadProgress, height: 5)
+                    Text("\(Int((updates.downloadProgress * 100).rounded()))%")
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .frame(width: 34, alignment: .trailing)
+                }
+            }
+
+            HStack(spacing: 5) {
+                Icon("info.circle.fill")
+                    .font(.system(size: 9))
+                    .foregroundColor(Theme.tertiaryText)
+                Text(statusText)
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
             if let info = updates.available, !info.notes.isEmpty {
                 ScrollView {
@@ -93,26 +112,18 @@ struct SettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
                 }
-                .frame(height: 96)
+                .frame(height: 86)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(Theme.chip.opacity(0.5))
                 )
             }
-
-            HStack(spacing: 5) {
-                Icon("info.circle.fill")
-                    .font(.system(size: 9))
-                    .foregroundColor(Theme.tertiaryText)
-                Text(updates.status.isEmpty
-                     ? "当前版本 \(updates.currentVersion)"
-                     : updates.status)
-                    .font(.system(size: 10))
-                    .foregroundColor(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
+    }
+
+    private var statusText: String {
+        if updates.isInstalling { return updates.status }
+        return updates.status.isEmpty ? "当前版本 \(updates.currentVersion)" : updates.status
     }
 
     private var toolsSection: some View {
@@ -130,11 +141,51 @@ struct SettingsView: View {
                     model.runHardwareDiagnostics()
                     model.showSettings = false
                 }
-                Button("关于") {
-                    NSApp.orderFrontStandardAboutPanel(nil)
-                }
+                Button("关于") { NSApp.orderFrontStandardAboutPanel(nil) }
             }
             .font(.system(size: 11))
+        }
+    }
+
+    private var tipsSection: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("提示")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.secondary)
+            tipLine("1× 最安静，适合边听边抓；16× 通常几分钟就能抓完一张 CD。")
+            tipLine("直读模式会真正调整光驱转速，光驱拒绝时自动改为传输限速。")
+            tipLine("无损格式适合归档，AAC 适合随身听；可同时生成 CUE 与抓轨日志。")
+        }
+    }
+
+    private func tipLine(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 5) {
+            Icon("info.circle.fill")
+                .font(.system(size: 8))
+                .foregroundColor(Theme.tertiaryText)
+                .padding(.top, 2)
+            Text(text)
+                .font(.system(size: 9.5))
+                .foregroundColor(Theme.tertiaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var aboutSection: some View {
+        HStack(spacing: 6) {
+            Icon("archivebox")
+                .font(.system(size: 9))
+                .foregroundColor(Theme.tertiaryText)
+            Text("基于 MIT 协议开源 · Intel 版为 AppKit 兼容版（macOS 10.11+）")
+                .font(.system(size: 9.5))
+                .foregroundColor(Theme.tertiaryText)
+            Spacer()
+            Button("GitHub") {
+                if let url = URL(string: "https://github.com/\(UpdateManager.repository)") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            .font(.system(size: 10))
         }
     }
 }

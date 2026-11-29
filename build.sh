@@ -1,11 +1,12 @@
 #!/bin/bash
 #
-# 构建 CD 抓轨.app 的按架构安装包（DMG）
-#   用法：./build.sh            # 同时构建 arm64 + x86_64 两个 DMG
+# 构建 CD 抓轨的两个安装包
+#   arm64  : SwiftUI 版（macOS 11.0+）
+#   x86_64 : Objective-C / AppKit 兼容版（macOS 10.11+）
+#
+#   用法：./build.sh            # 构建两个 DMG
 #         ./build.sh arm64      # 只构建 Apple Silicon
 #         ./build.sh x86_64     # 只构建 Intel
-#   产物：dist/CDRipper-<版本>-arm64.dmg
-#         dist/CDRipper-<版本>-x86_64.dmg
 #
 set -euo pipefail
 
@@ -14,8 +15,8 @@ BUILD="$ROOT/.build"
 DIST="$ROOT/dist"
 CACHE="$BUILD/modulecache"
 
-ARM_DEPLOY="11.0"    # Apple Silicon 从 macOS 11 开始
-X86_DEPLOY="10.15"   # Intel 最低兼容到 Catalina
+ARM_DEPLOY="11.0"
+X86_DEPLOY="10.11"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Support/Info.plist")"
 MODE="${1:-both}"
 
@@ -30,47 +31,17 @@ fi
 mkdir -p "$CACHE"
 printf '%s' "$ROOT" > "$STAMP"
 
-SOURCES=()
+SWIFT_SOURCES=()
 while IFS= read -r file; do
-    SOURCES+=("$file")
+    SWIFT_SOURCES+=("$file")
 done < <(find "$ROOT/Sources/App" -name '*.swift' | sort)
 
+LEGACY_SOURCES=()
+while IFS= read -r file; do
+    LEGACY_SOURCES+=("$file")
+done < <(find "$ROOT/Sources/Legacy" -name '*.m' | sort)
+
 APP_PATH=""
-
-build_slice() {
-    local arch="$1" deploy="$2"
-    echo "→ 编译 ${arch}（最低 macOS ${deploy}）"
-
-    local outdir="$BUILD/app-$arch"
-    local app="$outdir/CDRipper.app"
-    rm -rf "$app"
-    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-
-    clang -c -O2 -Wall -Wextra -Wno-unused-parameter \
-        -target "${arch}-apple-macos${deploy}" \
-        -o "$BUILD/obj/cd_${arch}.o" "$ROOT/Sources/CSD/cd_drive.c"
-
-    xcrun swiftc -O -swift-version 5 \
-        -target "${arch}-apple-macos${deploy}" \
-        -Xfrontend -disable-sandbox \
-        -module-cache-path "$CACHE" \
-        -Xcc -fmodules-cache-path="$CACHE" \
-        -import-objc-header "$ROOT/Sources/CSD/cd_drive.h" \
-        -framework SwiftUI -framework AppKit -framework IOKit \
-        -framework AudioToolbox -framework CoreFoundation \
-        -o "$app/Contents/MacOS/CDRipper" \
-        "${SOURCES[@]}" "$BUILD/obj/cd_${arch}.o"
-
-    cp "$ROOT/Support/Info.plist" "$app/Contents/Info.plist"
-    if [ -f "$ROOT/Support/AppIcon.icns" ]; then
-        cp "$ROOT/Support/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
-    fi
-
-    # 本地 ad-hoc 签名
-    codesign --force --sign - "$app" >/dev/null 2>&1 || echo "（ad-hoc 签名失败，可忽略）"
-
-    APP_PATH="$app"
-}
 
 package_dmg() {
     local arch="$1" label="$2" app="$3"
@@ -89,27 +60,64 @@ package_dmg() {
     echo "✓ $out"
 }
 
-build_dmg() {
-    local arch="$1" deploy="$2" label="$3"
-    build_slice "$arch" "$deploy"
-    package_dmg "$arch" "$label" "$APP_PATH"
+build_arm64() {
+    echo "→ 编译 arm64 SwiftUI 版（最低 macOS ${ARM_DEPLOY}）"
+    local app="$BUILD/app-arm64/CDRipper.app"
+    rm -rf "$app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+
+    clang -c -O2 -Wall -Wextra -Wno-unused-parameter \
+        -target "arm64-apple-macos${ARM_DEPLOY}" \
+        -o "$BUILD/obj/cd_arm64.o" "$ROOT/Sources/CSD/cd_drive.c"
+
+    xcrun swiftc -O -swift-version 5 \
+        -target "arm64-apple-macos${ARM_DEPLOY}" \
+        -Xfrontend -disable-sandbox \
+        -module-cache-path "$CACHE" \
+        -Xcc -fmodules-cache-path="$CACHE" \
+        -import-objc-header "$ROOT/Sources/CSD/cd_drive.h" \
+        -framework SwiftUI -framework AppKit -framework IOKit \
+        -framework AudioToolbox -framework CoreFoundation \
+        -o "$app/Contents/MacOS/CDRipper" \
+        "${SWIFT_SOURCES[@]}" "$BUILD/obj/cd_arm64.o"
+
+    cp "$ROOT/Support/Info.plist" "$app/Contents/Info.plist"
+    cp "$ROOT/Support/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns" 2>/dev/null || true
+    codesign --force --sign - "$app" >/dev/null 2>&1 || echo "（ad-hoc 签名失败，可忽略）"
+    APP_PATH="$app"
+    package_dmg arm64 "CD 抓轨 $VERSION (Apple Silicon)" "$app"
+}
+
+build_x86_64() {
+    echo "→ 编译 x86_64 AppKit 兼容版（最低 macOS ${X86_DEPLOY}）"
+    local app="$BUILD/app-x86_64/CDRipper.app"
+    rm -rf "$app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+
+    clang -c -O2 -Wall -Wextra -Wno-unused-parameter \
+        -target "x86_64-apple-macos${X86_DEPLOY}" \
+        -o "$BUILD/obj/cd_x86_64.o" "$ROOT/Sources/CSD/cd_drive.c"
+
+    clang -fobjc-arc -O2 -Wall \
+        -target "x86_64-apple-macos${X86_DEPLOY}" \
+        -mmacosx-version-min="${X86_DEPLOY}" \
+        -I"$ROOT/Sources/CSD" \
+        -o "$app/Contents/MacOS/CDRipper" \
+        "${LEGACY_SOURCES[@]}" "$BUILD/obj/cd_x86_64.o" \
+        -framework Cocoa -framework AudioToolbox -framework IOKit -framework QuartzCore
+
+    cp "$ROOT/Support/Info-Legacy.plist" "$app/Contents/Info.plist"
+    cp "$ROOT/Support/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns" 2>/dev/null || true
+    codesign --force --sign - "$app" >/dev/null 2>&1 || echo "（ad-hoc 签名失败，可忽略）"
+    APP_PATH="$app"
+    package_dmg x86_64 "CD 抓轨 $VERSION (Intel)" "$app"
 }
 
 case "$MODE" in
-    arm64)
-        build_dmg arm64 "$ARM_DEPLOY" "CD 抓轨 $VERSION (Apple Silicon)"
-        ;;
-    x86_64)
-        build_dmg x86_64 "$X86_DEPLOY" "CD 抓轨 $VERSION (Intel)"
-        ;;
-    both)
-        build_dmg arm64 "$ARM_DEPLOY" "CD 抓轨 $VERSION (Apple Silicon)"
-        build_dmg x86_64 "$X86_DEPLOY" "CD 抓轨 $VERSION (Intel)"
-        ;;
-    *)
-        echo "用法：./build.sh [both|arm64|x86_64]"
-        exit 1
-        ;;
+    arm64)  build_arm64 ;;
+    x86_64) build_x86_64 ;;
+    both)   build_arm64; build_x86_64 ;;
+    *)      echo "用法：./build.sh [both|arm64|x86_64]"; exit 1 ;;
 esac
 
 echo "完成。安装包在 $DIST"
