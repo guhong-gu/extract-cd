@@ -1,0 +1,23 @@
+#!/bin/bash
+#
+# 安装后立即把 App 注册到 Launch Services / Spotlight，
+# 这样不用先手动打开一次，Spotlight 就能搜到。
+#
+set -u
+
+APP="/Applications/CD 抓轨 (CDRipper).app"
+LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+CONSOLE_USER="$(stat -f%Su /dev/console)"
+
+if [ ! -d "$APP" ]; then
+    exit 0
+fi
+
+if [ "$CONSOLE_USER" != "root" ] && [ -n "$CONSOLE_USER" ]; then
+    /usr/bin/sudo -u "$CONSOLE_USER" /usr/bin/xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+    /usr/bin/sudo -u "$CONSOLE_USER" "$LSREG" -f "$APP" 2>/dev/null || true
+    /usr/bin/sudo -u "$CONSOLE_USER" /usr/bin/mdimport -i "$APP" 2>/dev/null || true
+    /usr/bin/sudo -u "$CONSOLE_USER" /usr/bin/touch "$APP" 2>/dev/null || true
+fi
+
+exit 0

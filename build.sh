@@ -94,6 +94,25 @@ EOF
     echo "✓ $out"
 }
 
+build_pkg() {
+    local arch="$1" app="$2"
+    local payload="$BUILD/pkg-root-$arch"
+    local out="$DIST/CDRipper-${VERSION}-${arch}.pkg"
+
+    rm -rf "$payload" "$out"
+    mkdir -p "$payload/Applications"
+    ditto "$app" "$payload/Applications/CD 抓轨 (CDRipper).app"
+
+    echo "→ 生成安装包 ${out}"
+    pkgbuild --root "$payload" \
+        --identifier "com.guhong.cdripper.pkg.${arch}" \
+        --version "$VERSION" \
+        --scripts "$ROOT/Support/pkg-scripts" \
+        --install-location "/" \
+        "$out" >/dev/null
+    echo "✓ ${out}"
+}
+
 build_arm64() {
     echo "→ 编译 arm64 SwiftUI 版（最低 macOS ${ARM_DEPLOY}）"
     local app="$BUILD/app-arm64/CDRipper.app"
@@ -120,6 +139,7 @@ build_arm64() {
     codesign --force --sign - "$app" >/dev/null 2>&1 || echo "（ad-hoc 签名失败，可忽略）"
     APP_PATH="$app"
     package_dmg arm64 "CD 抓轨 $VERSION (Apple Silicon)" "$app"
+    build_pkg arm64 "$app"
 }
 
 build_x86_64() {
@@ -145,6 +165,7 @@ build_x86_64() {
     codesign --force --sign - "$app" >/dev/null 2>&1 || echo "（ad-hoc 签名失败，可忽略）"
     APP_PATH="$app"
     package_dmg x86_64 "CD 抓轨 $VERSION (Intel)" "$app"
+    build_pkg x86_64 "$app"
 }
 
 case "$MODE" in
