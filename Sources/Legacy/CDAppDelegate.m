@@ -52,6 +52,12 @@
     fileItem.submenu = fileMenu;
     [mainMenu addItem:fileItem];
 
+    NSMenuItem *spotlight = [[NSMenuItem alloc] initWithTitle:@"修复 Spotlight 索引"
+                                                       action:@selector(repairSpotlight:)
+                                                keyEquivalent:@""];
+    spotlight.target = self;
+    [fileMenu addItem:spotlight];
+
     NSMenuItem *demo = [[NSMenuItem alloc] initWithTitle:@"打开演示光盘"
                                                   action:@selector(loadDemo:)
                                            keyEquivalent:@"d"];
@@ -88,6 +94,21 @@
 
 - (void)checkForUpdates:(id)sender {
     [(CDMainController *)self.controller checkForUpdates:sender];
+}
+
+- (void)repairSpotlight:(id)sender {
+    NSString *path = [[NSBundle mainBundle] bundlePath];
+    NSString *lsregister = @"/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    for (NSArray *job in @[@[lsregister, @"-f", path], @[@"/usr/bin/mdimport", @"-i", path]]) {
+        NSTask *task = [[NSTask alloc] init];
+        task.launchPath = job[0];
+        task.arguments = @[job[1], job[2]];
+        @try { [task launch]; [task waitUntilExit]; } @catch (NSException *exception) {}
+    }
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"已重建 Spotlight 索引";
+    alert.informativeText = [NSString stringWithFormat:@"当前 App 路径：\n%@\n\n如果仍搜不到，请确认它在「应用程序」文件夹中，稍等几秒再试。", path];
+    [alert runModal];
 }
 
 - (void)loadDemo:(id)sender {

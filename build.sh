@@ -46,8 +46,15 @@ APP_PATH=""
 package_dmg() {
     local arch="$1" label="$2" app="$3"
     local out="$DIST/CDRipper-${VERSION}-${arch}.dmg"
+    local display="CD 抓轨 (CDRipper)"
+    local pkg="$BUILD/pkg-$arch"
 
     rm -f "$out"
+    rm -rf "$pkg"
+    mkdir -p "$pkg"
+    ditto "$app" "$pkg/$display.app"
+    printf 'APPL????' > "$pkg/$display.app/Contents/PkgInfo"
+    app="$pkg/$display.app"
 
     # 有 dmgbuild 时生成带背景/图标布局的精美 DMG；否则退回普通 DMG
     local pythonpath="$ROOT/.build/pylibs"
@@ -61,7 +68,7 @@ files = ["${app}"]
 symlinks = {"Applications": "/Applications"}
 background = "${ROOT}/Support/dmg-background.png"
 icon = "${ROOT}/Support/AppIcon.icns"
-icon_locations = {"CDRipper.app": (160, 200), "Applications": (480, 200)}
+icon_locations = {"${display}.app": (160, 200), "Applications": (480, 200)}
 window_rect = ((200, 140), (640, 400))
 default_view = "icon-view"
 show_status_bar = False
@@ -78,7 +85,7 @@ EOF
         local stage="$BUILD/dmg-$arch"
         rm -rf "$stage"
         mkdir -p "$stage"
-        ditto "$app" "$stage/CDRipper.app"
+        ditto "$app" "$stage/$display.app"
         ln -s /Applications "$stage/Applications"
         echo "→ 打包 ${out}（普通布局，安装 dmgbuild 可获得背景）"
         hdiutil create -quiet -volname "$label" -srcfolder "$stage" \

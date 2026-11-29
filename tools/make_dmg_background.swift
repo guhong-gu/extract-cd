@@ -47,7 +47,7 @@ let titleAttrs: [NSAttributedString.Key: Any] = [
 let titleSize = title.size(withAttributes: titleAttrs)
 title.draw(at: NSPoint(x: (width - titleSize.width) / 2, y: 336), withAttributes: titleAttrs)
 
-let subtitle = "把 CDRipper 拖进 Applications 文件夹" as NSString
+let subtitle = "把左边的 App 拖进 Applications 文件夹" as NSString
 let subtitleAttrs: [NSAttributedString.Key: Any] = [
     .font: NSFont.systemFont(ofSize: 11.5, weight: .regular),
     .foregroundColor: color(0.42, 0.45, 0.50)

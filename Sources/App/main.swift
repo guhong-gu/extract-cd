@@ -462,6 +462,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         demo.target = self
         fileMenu.addItem(demo)
 
+        let spotlight = NSMenuItem(title: "修复 Spotlight 索引", action: #selector(repairSpotlight), keyEquivalent: "")
+        spotlight.target = self
+        fileMenu.addItem(spotlight)
+
         fileMenu.addItem(.separator())
         let refresh = NSMenuItem(title: "刷新光盘", action: #selector(refreshDisc), keyEquivalent: "R")
         refresh.target = self
@@ -496,6 +500,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func loadDemo() { model.loadDemo() }
     @objc private func refreshDisc() { model.refresh(force: true) }
     @objc private func runDiagnostics() { model.runHardwareDiagnostics() }
+
+    @objc private func repairSpotlight() {
+        let path = Bundle.main.bundlePath
+        let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+        for (tool, arguments) in [(lsregister, ["-f", path]), ("/usr/bin/mdimport", ["-i", path])] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: tool)
+            process.arguments = arguments
+            try? process.run()
+            process.waitUntilExit()
+        }
+        let alert = NSAlert()
+        alert.messageText = "已重建 Spotlight 索引"
+        alert.informativeText = "当前 App 路径：\n\(path)\n\n如果仍搜不到，请确认它在「应用程序」文件夹中，稍等几秒再试。"
+        alert.runModal()
+    }
     @objc private func openSettings() { model.showSettings = true }
     @objc private func checkForUpdates() { updates.check(manual: true) }
 }
