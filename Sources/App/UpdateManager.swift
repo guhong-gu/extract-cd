@@ -1,0 +1,366 @@
+import Foundation
+import AppKit
+import Combine
+
+// MARK: - 更新信息
+
+struct UpdateInfo: Equatable {
+    let version: String
+    let notes: String
+    let assetName: String
+    let downloadURL: URL?
+    let pageURL: URL?
+}
+
+// MARK: - 更新管理
+
+@MainActor
+final class UpdateManager: ObservableObject {
+
+    static let repository = "guhong-gu/cd-ripper"
+
+    @Published var isChecking = false
+    @Published var isInstalling = false
+    @Published var available: UpdateInfo?
+    @Published var status: String = ""
+    @Published var downloadProgress: Double = 0
+    @Published var lastError: String?
+
+    @Published var autoCheck: Bool {
+        didSet { UserDefaults.standard.set(autoCheck, forKey: "autoCheckUpdates") }
+    }
+
+    let currentVersion: String
+
+    /// 安装完成后如何结束当前进程（测试时可替换）
+    var onReadyToRestart: () -> Void = { NSApp.terminate(nil) }
+
+    private let session: URLSession
+    private var downloadTask: URLSessionDownloadTask?
+
+    init(versionOverride: String? = nil) {
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "autoCheckUpdates") == nil {
+            autoCheck = true
+        } else {
+            autoCheck = defaults.bool(forKey: "autoCheckUpdates")
+        }
+        currentVersion = versionOverride
+            ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0")
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 20
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        session = URLSession(configuration: configuration)
+    }
+
+    // MARK: 自动检查
+
+    func autoCheckIfNeeded() {
+        guard autoCheck else { return }
+        let defaults = UserDefaults.standard
+        if let last = defaults.object(forKey: "lastUpdateCheck") as? Date,
+           Date().timeIntervalSince(last) < 24 * 60 * 60 {
+            return
+        }
+        check(manual: false)
+    }
+
+    // MARK: 检查
+
+    func check(manual: Bool) {
+        guard !isChecking else { return }
+        isChecking = true
+        lastError = nil
+        status = "正在检查更新…"
+
+        guard let url = URL(string: "https://api.github.com/repos/\(Self.repository)/releases/latest") else {
+            finish(status: "更新地址无效", manual: manual)
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("CDRipper/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        session.dataTask(with: request) { [weak self] data, _, error in
+            guard let self else { return }
+            if let error {
+                DispatchQueue.main.async {
+                    self.finish(status: "检查更新失败：\(error.localizedDescription)", manual: manual)
+                }
+                return
+            }
+            guard let data else {
+                DispatchQueue.main.async { self.finish(status: "检查更新失败：没有返回数据", manual: manual) }
+                return
+            }
+
+            do {
+                let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
+                DispatchQueue.main.async {
+                    self.handle(release: release, manual: manual)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.finish(status: "解析更新信息失败", manual: manual)
+                }
+            }
+        }.resume()
+    }
+
+    private func handle(release: GitHubRelease, manual: Bool) {
+        UserDefaults.standard.set(Date(), forKey: "lastUpdateCheck")
+        let latest = Self.normalize(release.tag_name)
+
+        if !Self.isNewer(latest, than: currentVersion) {
+            available = nil
+            finish(status: "已是最新版本（\(currentVersion)）", manual: manual)
+            return
+        }
+
+        let zip = release.assets.first { $0.name.lowercased().contains("universal") && $0.name.lowercased().hasSuffix(".zip") }
+            ?? release.assets.first { $0.name.lowercased().hasSuffix(".zip") }
+
+        let info = UpdateInfo(version: latest,
+                              notes: release.body ?? "",
+                              assetName: zip?.name ?? "",
+                              downloadURL: zip.flatMap { URL(string: $0.browser_download_url) },
+                              pageURL: URL(string: release.html_url))
+        available = info
+        isChecking = false
+        lastError = nil
+        status = "发现新版本 \(latest)"
+        if manual, zip == nil {
+            status = "发现新版本 \(latest)，但没有可用的安装包"
+        }
+    }
+
+    private func finish(status text: String, manual: Bool) {
+        isChecking = false
+        if available == nil || !text.hasPrefix("发现新版本") {
+            status = text
+        }
+        if !manual, !text.hasPrefix("发现新版本") {
+            /* 自动检查静默失败，不打断用户 */
+        }
+    }
+
+    // MARK: 下载与安装
+
+    func install(_ info: UpdateInfo) {
+        guard !isInstalling else { return }
+        guard let downloadURL = info.downloadURL else {
+            status = "该版本没有可下载的安装包"
+            openReleasePage(info)
+            return
+        }
+
+        isInstalling = true
+        downloadProgress = 0
+        status = "正在下载 \(info.version)…"
+
+        var request = URLRequest(url: downloadURL)
+        request.timeoutInterval = 120
+        downloadTask = session.downloadTask(with: request) { [weak self] temporaryURL, response, error in
+            guard let self else { return }
+            if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
+                DispatchQueue.main.async {
+                    self.isInstalling = false
+                    self.status = "下载失败：HTTP \(http.statusCode)"
+                }
+                return
+            }
+            guard let temporaryURL, error == nil else {
+                DispatchQueue.main.async {
+                    self.isInstalling = false
+                    self.status = "下载失败：\(error?.localizedDescription ?? "未知错误")"
+                }
+                return
+            }
+
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let prepared = try Self.prepareBundle(zip: temporaryURL, version: info.version)
+                    DispatchQueue.main.async {
+                        self.installPrepared(prepared, info: info)
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        self.isInstalling = false
+                        self.status = error.localizedDescription
+                    }
+                }
+            }
+        }
+        downloadTask?.resume()
+    }
+
+    /// 用本地 zip 走一遍与线上更新相同的安装流程（自测用）
+    func installLocalZip(at url: URL, version: String) {
+        guard !isInstalling else { return }
+        isInstalling = true
+        status = "正在从本地安装包更新到 \(version)…"
+        let info = UpdateInfo(version: version, notes: "", assetName: url.lastPathComponent,
+                              downloadURL: url, pageURL: nil)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let prepared = try Self.prepareBundle(zip: url, version: version)
+                DispatchQueue.main.async { self.installPrepared(prepared, info: info) }
+            } catch {
+                DispatchQueue.main.async {
+                    self.isInstalling = false
+                    self.status = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func installPrepared(_ newApp: URL, info: UpdateInfo) {
+        let target = Bundle.main.bundleURL
+        guard target.pathExtension == "app" else {
+            isInstalling = false
+            status = "当前不是从 App 包运行，无法自动安装"
+            return
+        }
+
+        let parent = target.deletingLastPathComponent()
+        guard FileManager.default.isWritableFile(atPath: parent.path) else {
+            isInstalling = false
+            status = "没有写入权限，请手动把下载的 App 拖进「应用程序」"
+            NSWorkspace.shared.selectFile(newApp.path, inFileViewerRootedAtPath: newApp.deletingLastPathComponent().path)
+            return
+        }
+
+        status = "正在安装 \(info.version)，应用会自动重启…"
+        let script = """
+        #!/bin/bash
+        TARGET="$1"
+        NEW="$2"
+        PID="$3"
+        sleep 0.8
+        while kill -0 "$PID" 2>/dev/null; do sleep 0.3; done
+        rm -rf "$TARGET"
+        /usr/bin/ditto "$NEW" "$TARGET"
+        /usr/bin/xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null
+        if [ -z "$CDRIPPER_NO_RELAUNCH" ]; then
+            /usr/bin/open "$TARGET"
+        fi
+        """
+
+        let scriptURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cdripper-install-\(UUID().uuidString).sh")
+        do {
+            try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        } catch {
+            isInstalling = false
+            status = "准备安装脚本失败：\(error.localizedDescription)"
+            return
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = [scriptURL.path, target.path, newApp.path, String(ProcessInfo.processInfo.processIdentifier)]
+        do {
+            try process.run()
+        } catch {
+            isInstalling = false
+            status = "启动安装脚本失败：\(error.localizedDescription)"
+            return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            self.onReadyToRestart()
+        }
+    }
+
+    private nonisolated static func prepareBundle(zip: URL, version: String) throws -> URL {
+        let work = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cdripper-update-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+
+        let result = Shell.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path], timeout: 180)
+        guard result.succeeded else {
+            throw UpdateError.message("解压安装包失败：\(result.output)")
+        }
+
+        guard let app = findApp(in: work) else {
+            throw UpdateError.message("安装包中找不到 CDRipper.app")
+        }
+
+        let plist = app.appendingPathComponent("Contents/Info.plist")
+        guard let dictionary = NSDictionary(contentsOf: plist),
+              let bundleVersion = dictionary["CFBundleShortVersionString"] as? String else {
+            throw UpdateError.message("安装包缺少版本信息")
+        }
+        guard bundleVersion == version else {
+            throw UpdateError.message("安装包版本（\(bundleVersion)）与发布版本（\(version)）不一致")
+        }
+        return app
+    }
+
+    private nonisolated static func findApp(in directory: URL) -> URL? {
+        let enumerator = FileManager.default.enumerator(at: directory,
+                                                        includingPropertiesForKeys: [.isDirectoryKey],
+                                                        options: [.skipsHiddenFiles])
+        while let item = enumerator?.nextObject() as? URL {
+            if item.pathExtension == "app" { return item }
+        }
+        return nil
+    }
+
+    func openReleasePage(_ info: UpdateInfo?) {
+        let url = info?.pageURL ?? URL(string: "https://github.com/\(Self.repository)/releases/latest")
+        if let url { NSWorkspace.shared.open(url) }
+    }
+
+    // MARK: 版本工具
+
+    nonisolated static func normalize(_ tag: String) -> String {
+        var text = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("v") || text.hasPrefix("V") { text.removeFirst() }
+        return text
+    }
+
+    nonisolated static func isNewer(_ candidate: String, than current: String) -> Bool {
+        let left = parts(candidate)
+        let right = parts(current)
+        let count = max(left.count, right.count)
+        for index in 0..<count {
+            let a = index < left.count ? left[index] : 0
+            let b = index < right.count ? right[index] : 0
+            if a != b { return a > b }
+        }
+        return false
+    }
+
+    private nonisolated static func parts(_ version: String) -> [Int] {
+        version.split(separator: ".").map { component in
+            Int(component.prefix { $0.isNumber }) ?? 0
+        }
+    }
+}
+
+enum UpdateError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        }
+    }
+}
+
+// MARK: - GitHub 响应
+
+private struct GitHubRelease: Decodable {
+    let tag_name: String
+    let body: String?
+    let html_url: String
+    let assets: [GitHubAsset]
+}
+
+private struct GitHubAsset: Decodable {
+    let name: String
+    let browser_download_url: String
+}

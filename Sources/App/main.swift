@@ -12,6 +12,12 @@ struct LaunchOptions {
     var selfTestVolume = false
     var hardwareTest = false
     var tocTest = false
+    var versionTest = false
+    var checkUpdate = false
+    var installUpdate = false
+    var installZipPath: String? = nil
+    var currentVersionOverride: String? = nil
+    var snapshotSettings = false
     var format: OutputFormat = .flac
 }
 
@@ -33,6 +39,25 @@ func parseArguments(_ arguments: [String]) -> LaunchOptions {
             options.hardwareTest = true
         case "--toc-test":
             options.tocTest = true
+        case "--version-test":
+            options.versionTest = true
+        case "--check-update":
+            options.checkUpdate = true
+        case "--install-update":
+            options.installUpdate = true
+        case "--install-update-from":
+            if index + 1 < arguments.count {
+                options.installZipPath = arguments[index + 1]
+                options.installUpdate = true
+                index += 1
+            }
+        case "--current-version":
+            if index + 1 < arguments.count {
+                options.currentVersionOverride = arguments[index + 1]
+                index += 1
+            }
+        case "--snapshot-settings":
+            options.snapshotSettings = true
         case "--appearance":
             if index + 1 < arguments.count {
                 options.appearance = arguments[index + 1]
@@ -84,6 +109,34 @@ enum Probe {
         } else {
             print("disc: none")
         }
+    }
+}
+
+// MARK: - 版本比较自检
+
+enum VersionSelfTest {
+    static func run() -> Int32 {
+        let cases: [(String, String, Bool)] = [
+            ("1.2.0", "1.1.0", true),
+            ("1.1.0", "1.2.0", false),
+            ("1.10.0", "1.9.9", true),
+            ("1.2", "1.2.0", false),
+            ("1.2.1", "1.2.0", true),
+            ("2.0.0", "1.99.99", true),
+            ("v1.2.0", "1.1.9", true),
+            ("1.2.0", "1.2.0", false)
+        ]
+        var failed = 0
+        for (candidate, current, expected) in cases {
+            let result = UpdateManager.isNewer(UpdateManager.normalize(candidate),
+                                                than: UpdateManager.normalize(current))
+            if result != expected {
+                print("VERSION TEST FAILED: \(candidate) vs \(current) -> \(result)")
+                failed += 1
+            }
+        }
+        print(failed == 0 ? "VERSION TEST OK" : "VERSION TEST FAILED (\(failed))")
+        return failed == 0 ? 0 : 1
     }
 }
 
@@ -250,6 +303,7 @@ enum SelfTest {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let options: LaunchOptions
     let model = AppModel()
+    let updates = UpdateManager()
     var window: NSWindow?
 
     init(options: LaunchOptions) {
@@ -264,10 +318,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.loadDemo()
         }
 
-        let root = ContentView().environmentObject(model)
+        let windowWidth: CGFloat = options.snapshotSettings ? 520 : 1180
+        let windowHeight: CGFloat = options.snapshotSettings ? 440 : 764
+        let root: AnyView
+        if options.snapshotSettings {
+            root = AnyView(SettingsView()
+                .environmentObject(model)
+                .environmentObject(updates))
+        } else {
+            root = AnyView(ContentView()
+                .environmentObject(model)
+                .environmentObject(updates))
+        }
         let hosting = NSHostingView(rootView: root)
 
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 764),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: windowHeight),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered,
                               defer: false)
@@ -281,6 +346,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.window = window
+
+        if options.snapshotPath == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                self.updates.autoCheckIfNeeded()
+            }
+        }
 
         if let path = options.snapshotPath {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -325,6 +396,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenu = NSMenu(title: "CD 抓轨")
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
+
+        let settings = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(settings)
+
+        let check = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        check.target = self
+        appMenu.addItem(check)
+
+        appMenu.addItem(.separator())
 
         appMenu.addItem(withTitle: "关于 CD 抓轨",
                         action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
@@ -403,6 +484,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func loadDemo() { model.loadDemo() }
     @objc private func refreshDisc() { model.refresh(force: true) }
     @objc private func runDiagnostics() { model.runHardwareDiagnostics() }
+    @objc private func openSettings() { model.showSettings = true }
+    @objc private func checkForUpdates() { updates.check(manual: true) }
 }
 
 // MARK: - 入口
@@ -416,6 +499,68 @@ if launchOptions.probe {
 
 if launchOptions.tocTest {
     exit(TOCSelfTest.run())
+}
+
+if launchOptions.versionTest {
+    exit(VersionSelfTest.run())
+}
+
+if launchOptions.installUpdate {
+    var exitCode: Int32 = 0
+    MainActor.assumeIsolated {
+        let manager = UpdateManager(versionOverride: launchOptions.currentVersionOverride)
+        manager.onReadyToRestart = { exit(0) }
+        manager.check(manual: true)
+        while manager.isChecking {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
+        }
+        if let zipPath = launchOptions.installZipPath,
+           let version = launchOptions.currentVersionOverride {
+            print("installing local zip \(zipPath) as \(version) into \(Bundle.main.bundleURL.path)")
+            manager.installLocalZip(at: URL(fileURLWithPath: zipPath), version: version)
+            let deadline = Date().addingTimeInterval(120)
+            while Date() < deadline {
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.2))
+            }
+            print("local install timed out: \(manager.status)")
+            exitCode = 1
+            return
+        }
+        guard let info = manager.available else {
+            print("no update: \(manager.status)")
+            exitCode = 1
+            return
+        }
+        print("installing \(info.version) into \(Bundle.main.bundleURL.path)")
+        manager.install(info)
+        let deadline = Date().addingTimeInterval(240)
+        while Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.2))
+        }
+        print("install timed out: \(manager.status)")
+        exitCode = 1
+    }
+    exit(exitCode)
+}
+
+if launchOptions.checkUpdate {
+    var exitCode: Int32 = 0
+    MainActor.assumeIsolated {
+        let manager = UpdateManager(versionOverride: launchOptions.currentVersionOverride)
+        manager.check(manual: true)
+        let deadline = Date().addingTimeInterval(30)
+        while manager.isChecking && Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
+        }
+        print("status: \(manager.status)")
+        if let info = manager.available {
+            print("available: \(info.version) asset=\(info.assetName) url=\(info.downloadURL?.absoluteString ?? "-")")
+        } else {
+            print("available: none")
+        }
+        if manager.status.hasPrefix("检查更新失败") { exitCode = 1 }
+    }
+    exit(exitCode)
 }
 
 if launchOptions.hardwareTest {

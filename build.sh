@@ -10,7 +10,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 BUILD="$ROOT/.build"
 APP="$ROOT/dist/CDRipper.app"
 CACHE="$BUILD/modulecache"
-DEPLOY="12.0"   # 最低支持 macOS 12 Monterey
+ARM_DEPLOY="11.0"    # Apple Silicon 从 macOS 11 开始
+X86_DEPLOY="10.15"   # Intel 最低兼容到 Catalina
 
 mkdir -p "$BUILD/obj" "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -25,10 +26,10 @@ printf '%s' "$ROOT" > "$STAMP"
 
 echo "→ 编译 C 底层（arm64 + x86_64）"
 clang -c -O2 -Wall -Wextra -Wno-unused-parameter \
-    -target "arm64-apple-macos${DEPLOY}" \
+    -target "arm64-apple-macos${ARM_DEPLOY}" \
     -o "$BUILD/obj/cd_arm64.o" "$ROOT/Sources/CSD/cd_drive.c"
 clang -c -O2 -Wall -Wextra -Wno-unused-parameter \
-    -target "x86_64-apple-macos${DEPLOY}" \
+    -target "x86_64-apple-macos${X86_DEPLOY}" \
     -o "$BUILD/obj/cd_x86_64.o" "$ROOT/Sources/CSD/cd_drive.c"
 
 SOURCES=()
@@ -37,10 +38,10 @@ while IFS= read -r file; do
 done < <(find "$ROOT/Sources/App" -name '*.swift' | sort)
 
 build_slice() {
-    local arch="$1" obj="$2" out="$3"
+    local arch="$1" deploy="$2" obj="$3" out="$4"
     echo "→ 编译 Swift 应用（${arch}）"
     xcrun swiftc -O -swift-version 5 \
-        -target "${arch}-apple-macos${DEPLOY}" \
+        -target "${arch}-apple-macos${deploy}" \
         -Xfrontend -disable-sandbox \
         -module-cache-path "$CACHE" \
         -Xcc -fmodules-cache-path="$CACHE" \
@@ -50,8 +51,8 @@ build_slice() {
         -o "$out" "${SOURCES[@]}" "$obj"
 }
 
-build_slice arm64 "$BUILD/obj/cd_arm64.o" "$BUILD/CDRipper-arm64"
-build_slice x86_64 "$BUILD/obj/cd_x86_64.o" "$BUILD/CDRipper-x86_64"
+build_slice arm64 "$ARM_DEPLOY" "$BUILD/obj/cd_arm64.o" "$BUILD/CDRipper-arm64"
+build_slice x86_64 "$X86_DEPLOY" "$BUILD/obj/cd_x86_64.o" "$BUILD/CDRipper-x86_64"
 
 echo "→ 合并为 Universal 2"
 lipo -create -output "$APP/Contents/MacOS/CDRipper" \

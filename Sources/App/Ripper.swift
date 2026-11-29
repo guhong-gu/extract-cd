@@ -268,7 +268,7 @@ final class RipRunner {
 
             do {
                 let dataBytes = source.frames * Int(CD_SECTOR_RAW)
-                try handle.write(contentsOf: Encoder.wavHeader(dataBytes: dataBytes))
+                handle.write(Encoder.wavHeader(dataBytes: dataBytes))
 
                 var position = 0
                 var chunkSize = 32
@@ -290,7 +290,7 @@ final class RipRunner {
 
                         let pcm = Self.pcmBytes(from: chunk)
                         let data = Data(pcm)
-                        try handle.write(contentsOf: data)
+                        handle.write(data)
                         hasher.update(data: data)
 
                         position += count
@@ -315,7 +315,7 @@ final class RipRunner {
                         failedSectors += 1
                         retries += 1
                         let silence = [UInt8](repeating: 0, count: Int(CD_SECTOR_RAW))
-                        try handle.write(contentsOf: Data(silence))
+                        handle.write(Data(silence))
                         hasher.update(data: Data(silence))
                         position += 1
                         let fraction = Double(position) / Double(source.frames)
@@ -457,7 +457,7 @@ final class RipRunner {
                 throw RipError.readFailed("无法写入演示音频")
             }
             let frames = Int(seconds * 44100)
-            try handle.write(contentsOf: Encoder.wavHeader(dataBytes: frames * 4))
+            handle.write(Encoder.wavHeader(dataBytes: frames * 4))
 
             let blockFrames = 11025
             var written = 0
@@ -479,7 +479,7 @@ final class RipRunner {
                     var right = little
                     withUnsafeBytes(of: &right) { data.append(contentsOf: $0) }
                 }
-                try handle.write(contentsOf: data)
+                handle.write(data)
                 hasher.update(data: data)
                 written += count
                 let fraction = Double(written) / Double(frames)
@@ -537,7 +537,7 @@ final class RipRunner {
             try Task.checkCancellation()
             let data = input.readData(ofLength: 128 * 1024)
             if data.isEmpty { break }
-            try output.write(contentsOf: data)
+            output.write(data)
             written += Int64(data.count)
             if total > 0 { progress(min(1, Double(written) / Double(total))) }
             if bytesPerSecond > 0 {

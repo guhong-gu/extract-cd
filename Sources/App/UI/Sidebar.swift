@@ -27,12 +27,12 @@ struct SidebarView: View {
                 if model.isDemo {
                     Text("演示模式不会访问真实光驱，抓取结果为模拟音频。")
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("插入音乐 CD 后会自动识别；部分外置光驱需要几秒钟才能被系统挂载。")
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundColor(Theme.tertiaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -46,12 +46,12 @@ struct SidebarView: View {
     private var tipsCard: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 5) {
-                Image(systemName: "lightbulb")
+                Icon("lightbulb")
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(Theme.warn)
+                    .foregroundColor(Theme.warn)
                 Text("小贴士")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
             }
             tipRow("1× 最安静，适合边听边抓", icon: "speaker.slash")
             tipRow("直读模式会真正调整光驱转速", icon: "speedometer")
@@ -67,13 +67,13 @@ struct SidebarView: View {
 
     private func tipRow(_ text: String, icon: String) -> some View {
         HStack(alignment: .top, spacing: 5) {
-            Image(systemName: icon)
+            Icon(icon)
                 .font(.system(size: 8.5))
-                .foregroundStyle(.tertiary)
+                .foregroundColor(Theme.tertiaryText)
                 .frame(width: 11)
             Text(text)
                 .font(.system(size: 9.5))
-                .foregroundStyle(.tertiary)
+                .foregroundColor(Theme.tertiaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -86,27 +86,27 @@ struct SidebarView: View {
                 Button {
                     model.refresh(force: true)
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    Icon("arrow.clockwise")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("重新扫描光驱")
+                .helpTip("重新扫描光驱")
             ))
 
             if model.drives.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Image(systemName: "opticaldiscdrive")
+                        Icon("opticaldiscdrive")
                             .font(.system(size: 12))
-                            .foregroundStyle(.tertiary)
+                            .foregroundColor(Theme.tertiaryText)
                         Text("未检测到光驱")
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundColor(.secondary)
                     }
                     Text("内置光驱的 Mac 已停售，可连接 USB 光驱后再刷新。")
                         .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
+                        .foregroundColor(Theme.tertiaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(10)
@@ -135,29 +135,14 @@ struct SidebarView: View {
             HStack(spacing: 6) {
                 Text("格式")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                 Spacer()
-                Menu {
+                Picker("", selection: $model.format) {
                     ForEach(OutputFormat.allCases) { format in
-                        Button {
-                            model.format = format
-                        } label: {
-                            if format == model.format {
-                                Label(format.title, systemImage: "checkmark")
-                            } else {
-                                Text(format.title)
-                            }
-                        }
+                        Text(format.title).tag(format)
                     }
-                } label: {
-                    Text("\(model.format.title) ▾")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 3)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
+                .labelsHidden()
                 .fixedSize()
                 .disabled(model.isRipping)
             }
@@ -166,17 +151,17 @@ struct SidebarView: View {
                 model.chooseOutputDirectory()
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "folder")
+                    Icon("folder")
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                     Text(model.outputPathDisplay)
                         .font(.system(size: 10.5))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 2)
-                    Image(systemName: "chevron.right")
+                    Icon("chevron.right")
                         .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundColor(Theme.tertiaryText)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 7)
@@ -186,7 +171,7 @@ struct SidebarView: View {
                 )
             }
             .buttonStyle(.plain)
-            .help("选择输出文件夹")
+            .helpTip("选择输出文件夹")
 
             VStack(alignment: .leading, spacing: 5) {
                 Toggle("生成 CUE 索引", isOn: $model.makeCue)
@@ -207,45 +192,27 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 8) {
             sectionHeader("抓取引擎")
 
-            Menu {
+            Picker("", selection: $model.engine) {
                 ForEach(EngineKind.allCases) { kind in
-                    Button {
-                        model.engine = kind
-                    } label: {
-                        if kind == model.engine {
-                            Label(kind.title, systemImage: "checkmark")
-                        } else {
-                            Text(kind.title)
-                        }
-                    }
+                    Text(kind.title).tag(kind)
                 }
-            } label: {
-                HStack(spacing: 4) {
-                    Text("\(model.engine.title) ▾")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.primary)
-                    Spacer(minLength: 4)
-                }
-                .padding(.horizontal, 4)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
+            .labelsHidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
             .disabled(model.isRipping)
 
             Text(model.engine.detail)
                 .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .foregroundColor(Theme.tertiaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 5) {
-                Image(systemName: "speedometer")
+                Icon("speedometer")
                     .font(.system(size: 9))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundColor(Theme.accent)
                 Text(model.speedDescription)
                     .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 1)
@@ -256,8 +223,7 @@ struct SidebarView: View {
         HStack {
             Text(title)
                 .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .textCase(nil)
+                .foregroundColor(.secondary)
             Spacer()
             if let trailing { trailing }
         }
@@ -280,28 +246,28 @@ private struct DriveCard: View {
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(selected ? Theme.accent.opacity(0.16) : Theme.chip)
                         .frame(width: 30, height: 30)
-                    Image(systemName: drive.hasMedia ? "opticaldisc" : "opticaldiscdrive")
+                    Icon(drive.hasMedia ? "opticaldisc" : "opticaldiscdrive")
                         .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(selected ? Theme.accent : Color.secondary)
+                        .foregroundColor(selected ? Theme.accent : Color.secondary)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(drive.displayName)
                         .font(.system(size: 11.5, weight: .medium))
                         .lineLimit(1)
-                        .foregroundStyle(.primary)
+                        .foregroundColor(.primary)
                     Text(drive.detail)
                         .font(.system(size: 9.5))
                         .lineLimit(1)
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                 }
 
                 Spacer(minLength: 2)
 
                 if selected {
-                    Image(systemName: "checkmark.circle.fill")
+                    Icon("checkmark.circle.fill")
                         .font(.system(size: 11))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundColor(Theme.accent)
                 }
             }
             .padding(.horizontal, 8)

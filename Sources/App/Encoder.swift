@@ -109,20 +109,20 @@ enum Encoder {
 
         var offset: Int64 = 12
         while offset + 8 <= total {
-            try? handle.seek(toOffset: UInt64(offset))
-            guard let chunkHeader = try? handle.read(upToCount: 8), chunkHeader.count == 8 else {
-                break
-            }
+            handle.seek(toFileOffset: UInt64(offset))
+            let chunkHeader = handle.readData(ofLength: 8)
+            guard chunkHeader.count == 8 else { break }
             let identifier = String(decoding: chunkHeader.prefix(4), as: UTF8.self)
             let size = Int64(chunkHeader.dropFirst(4).reduce(0) { $0 * 256 + Int64($1) })
 
             if identifier == "SSND", size > 8 {
                 var remaining = size - 8
-                try? handle.seek(toOffset: UInt64(offset + 8 + 8))
+                handle.seek(toFileOffset: UInt64(offset + 8 + 8))
                 var hasher = Insecure.SHA1()
                 while remaining > 0 {
                     let chunk = Int(min(remaining, 1 << 20))
-                    guard let data = try? handle.read(upToCount: chunk), !data.isEmpty else { break }
+                    let data = handle.readData(ofLength: chunk)
+                    guard !data.isEmpty else { break }
                     hasher.update(data: data)
                     remaining -= Int64(data.count)
                 }

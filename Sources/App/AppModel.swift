@@ -24,12 +24,12 @@ final class AppModel: ObservableObject {
 
     // MARK: 设置
     @Published var selectedTracks: Set<Int> = []
-    @Published var format: OutputFormat = .flac
-    @Published var speedMultiple: Int = 8
-    @Published var engine: EngineKind = .auto
-    @Published var makeCue: Bool = true
-    @Published var makeLog: Bool = true
-    @Published var outputDirectory: URL
+    @Published var format: OutputFormat = .flac { didSet { persist() } }
+    @Published var speedMultiple: Int = 8 { didSet { persist() } }
+    @Published var engine: EngineKind = .auto { didSet { persist() } }
+    @Published var makeCue: Bool = true { didSet { persist() } }
+    @Published var makeLog: Bool = true { didSet { persist() } }
+    @Published var outputDirectory: URL { didSet { persist() } }
 
     // MARK: 运行状态
     @Published var isRipping = false
@@ -43,13 +43,18 @@ final class AppModel: ObservableObject {
     @Published var discIsNonAudio = false
     @Published var banner: Banner?
     @Published var showLog = false
+    @Published var showSettings = false
     @Published var lastOutput: URL?
+    @Published var appearanceTick: Int = 0
 
     private var ripTask: Task<Void, Never>?
     private var pollTimer: Timer?
+    private var appearanceObserver: NSObjectProtocol?
     private var lastDiscSignature: String = ""
 
-    let appVersion = "1.1.0"
+    var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0"
+    }
 
     init() {
         let defaults = UserDefaults.standard
@@ -76,12 +81,22 @@ final class AppModel: ObservableObject {
             makeLog = defaults.bool(forKey: "makeLog")
         }
 
+        appearanceObserver = DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.appearanceTick &+= 1 }
+            }
+
         startPolling()
         refresh(force: true)
     }
 
     deinit {
         pollTimer?.invalidate()
+        if let appearanceObserver {
+            DistributedNotificationCenter.default().removeObserver(appearanceObserver)
+        }
     }
 
     // MARK: - 扫描

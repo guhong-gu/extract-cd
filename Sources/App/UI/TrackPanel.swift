@@ -8,21 +8,21 @@ struct TrackPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider().overlay(Theme.divider)
+            Divider().overlay(Rectangle().fill(Theme.divider))
 
             if tracks.isEmpty {
                 VStack(spacing: 6) {
                     Text("光盘上没有可抓取的音轨")
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                     Text("数据 CD 或混合模式光盘的音频轨会显示在这里。")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
+                        .foregroundColor(Theme.tertiaryText)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(showsIndicators: true) {
-                    LazyVStack(spacing: 0) {
+                    VStack(spacing: 0) {
                         ForEach(tracks) { track in
                             TrackRow(track: track,
                                      selected: model.selectedTracks.contains(track.number),
@@ -32,7 +32,7 @@ struct TrackPanel: View {
                                      onToggle: { model.toggleTrack(track.number) },
                                      onTitle: { model.setTitle($0, for: track.number) })
                             if track.id != tracks.last?.id {
-                                Divider().overlay(Theme.divider.opacity(0.7))
+                                Divider().overlay(Rectangle().fill(Theme.divider.opacity(0.7)))
                             }
                         }
                     }
@@ -61,7 +61,7 @@ struct TrackPanel: View {
                 .frame(width: 46, alignment: .center)
         }
         .font(.system(size: 10, weight: .medium))
-        .foregroundStyle(.secondary)
+        .foregroundColor(.secondary)
         .padding(.trailing, 8)
         .frame(height: 30)
         .background(Theme.chip.opacity(0.32))
@@ -91,24 +91,24 @@ private struct TrackRow: View {
 
             Text(String(format: "%02d", track.number))
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(.tertiary)
+                .foregroundColor(Theme.tertiaryText)
                 .frame(width: 30, alignment: .leading)
 
             TextField("曲目名称", text: Binding(get: { track.title }, set: onTitle))
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
-                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .foregroundColor(selected ? Color.primary : Color.secondary)
                 .disabled(locked)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(track.durationText)
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .foregroundColor(.secondary)
                 .frame(width: 58, alignment: .trailing)
 
             TrackStatusView(state: state, progress: progress)
                 .frame(width: 46)
-                .help(statusHelp)
+                .helpTip(statusHelp)
         }
         .padding(.trailing, 8)
         .frame(height: 34)
@@ -165,19 +165,19 @@ struct TrackStatusView: View {
                     .stroke(Theme.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .frame(width: 13, height: 13)
-                    .animation(.easeOut(duration: 0.2), value: progress)
+                    .animation(.easeOut(duration: 0.2))
             case .done:
-                Image(systemName: "checkmark.circle.fill")
+                Icon("checkmark.circle.fill")
                     .font(.system(size: 12))
-                    .foregroundStyle(Theme.mint)
+                    .foregroundColor(Theme.mint)
             case .warning:
-                Image(systemName: "exclamationmark.triangle.fill")
+                Icon("exclamationmark.triangle.fill")
                     .font(.system(size: 11))
-                    .foregroundStyle(Theme.warn)
+                    .foregroundColor(Theme.warn)
             case .failed:
-                Image(systemName: "xmark.circle.fill")
+                Icon("xmark.circle.fill")
                     .font(.system(size: 12))
-                    .foregroundStyle(Theme.danger)
+                    .foregroundColor(Theme.danger)
             }
         }
         .frame(width: 16, height: 16)

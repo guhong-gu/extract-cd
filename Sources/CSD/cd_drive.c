@@ -187,7 +187,7 @@ void cd_drives_rescan(void)
         if (!matching) continue;
 
         io_iterator_t iterator = 0;
-        if (IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) != KERN_SUCCESS) {
+        if (IOServiceGetMatchingServices(kIOMasterPortDefault, matching, &iterator) != KERN_SUCCESS) {
             continue;
         }
 
@@ -442,8 +442,8 @@ int cd_read_toc(cd_toc *out)
     }
 
     /* 通过 BSD 名找到对应的 IOCDMedia */
-    CFMutableDictionaryRef matching = IOBSDNameMatching(kIOMainPortDefault, 0, g_bsd);
-    io_service_t media = matching ? IOServiceGetMatchingService(kIOMainPortDefault, matching) : 0;
+    CFMutableDictionaryRef matching = IOBSDNameMatching(kIOMasterPortDefault, 0, g_bsd);
+    io_service_t media = matching ? IOServiceGetMatchingService(kIOMasterPortDefault, matching) : 0;
 
     CFTypeRef data = NULL;
     if (media) {

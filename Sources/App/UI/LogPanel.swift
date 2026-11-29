@@ -6,15 +6,18 @@ struct LogPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "terminal")
+                Icon("terminal")
                     .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                 Text("抓取日志")
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                 Text("\(model.logs.count)")
                     .font(.system(size: 9.5, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                    .foregroundColor(Theme.tertiaryText)
+                Text("· 最新在上")
+                    .font(.system(size: 9))
+                    .foregroundColor(Theme.tertiaryText)
                 Spacer()
                 IconButton(systemName: "trash", help: "清空日志") {
                     model.logs.removeAll()
@@ -26,34 +29,26 @@ struct LogPanel: View {
             .padding(.horizontal, 10)
             .frame(height: 28)
 
-            Divider().overlay(Theme.divider)
+            Rectangle().fill(Theme.divider).frame(height: 1)
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(model.logs) { entry in
-                            HStack(alignment: .top, spacing: 7) {
-                                Text(Fmt.clock(entry.time))
-                                    .foregroundStyle(.tertiary)
-                                Text(entry.text)
-                                    .foregroundStyle(color(for: entry.level))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .font(.system(size: 10, design: .monospaced))
-                            .id(entry.id)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(model.logs.reversed())) { entry in
+                        HStack(alignment: .top, spacing: 7) {
+                            Text(Fmt.clock(entry.time))
+                                .foregroundColor(Theme.tertiaryText)
+                            Text(entry.text)
+                                .foregroundColor(color(for: entry.level))
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                }
-                .onChange(of: model.logs.count) { _ in
-                    guard let last = model.logs.last else { return }
-                    withAnimation(.easeOut(duration: 0.15)) {
-                        proxy.scrollTo(last.id, anchor: .bottom)
+                        .font(.system(size: 10, design: .monospaced))
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
             }
+            .selectableText()
         }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)

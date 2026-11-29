@@ -3,10 +3,11 @@ import AppKit
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var updates: UpdateManager
 
     var body: some View {
         ZStack {
-            Theme.background.ignoresSafeArea()
+            Theme.background.edgesIgnoringSafeArea(.all)
             VStack(spacing: 0) {
                 topBar
                 Rectangle().fill(Theme.divider).frame(height: 1)
@@ -19,11 +20,11 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 1080, minHeight: 700)
-        .onChange(of: model.format) { _ in model.persist() }
-        .onChange(of: model.speedMultiple) { _ in model.persist() }
-        .onChange(of: model.engine) { _ in model.persist() }
-        .onChange(of: model.makeCue) { _ in model.persist() }
-        .onChange(of: model.makeLog) { _ in model.persist() }
+        .sheet(isPresented: $model.showSettings) {
+            SettingsView()
+                .environmentObject(model)
+                .environmentObject(updates)
+        }
     }
 
     // MARK: - 顶栏
@@ -37,7 +38,7 @@ struct ContentView: View {
                     .font(.system(size: 13.5, weight: .semibold))
                 Text("v\(model.appVersion) · 双引擎 · 可调倍速")
                     .font(.system(size: 9.5))
-                    .foregroundStyle(.tertiary)
+                    .foregroundColor(Theme.tertiaryText)
             }
 
             Spacer(minLength: 16)
@@ -55,25 +56,9 @@ struct ContentView: View {
                 model.showLog.toggle()
             }
 
-            Menu {
-                Button("打开演示光盘") { model.loadDemo() }
-                if model.isDemo {
-                    Button("退出演示模式") { model.exitDemo() }
-                }
-                Divider()
-                Button("打开输出文件夹") { model.revealOutputFolder() }
-                Divider()
-                Button("关于 CD 抓轨") {
-                    NSApp.orderFrontStandardAboutPanel(nil)
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
+            IconButton(systemName: "gearshape", help: "设置与更新") {
+                model.showSettings = true
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .frame(width: 26)
         }
         .padding(.leading, 78)
         .padding(.trailing, 14)
@@ -81,55 +66,40 @@ struct ContentView: View {
     }
 
     private var driveMenu: some View {
-        Menu {
+        HStack(spacing: 6) {
+            Icon("opticaldiscdrive")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundColor(.secondary)
+
             if model.drives.isEmpty {
-                Button("未检测到光驱") {}.disabled(true)
+                Text("未检测到光驱")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.secondary)
             } else {
-                ForEach(model.drives) { drive in
-                    Button {
-                        model.selectDrive(drive.index)
-                    } label: {
-                        Text("\(drive.displayName)  ·  \(drive.hasMedia ? "有光盘" : "无光盘")")
+                Picker("", selection: Binding(
+                    get: { model.selectedDriveIndex },
+                    set: { model.selectDrive($0) })) {
+                    ForEach(model.drives) { drive in
+                        Text(drive.displayName).tag(drive.index)
                     }
                 }
+                .labelsHidden()
+                .frame(maxWidth: 250)
             }
-            Divider()
-            Button("重新扫描") { model.refresh(force: true) }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "opticaldiscdrive")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                Text(driveLabel)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .foregroundStyle(model.drives.isEmpty ? Color.secondary : Color.primary)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 7.5, weight: .bold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(Capsule(style: .continuous).fill(Theme.card))
-            .overlay(Capsule(style: .continuous).strokeBorder(Theme.stroke, lineWidth: 1))
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-    }
-
-    private var driveLabel: String {
-        if model.isDemo { return "演示光驱" }
-        if model.drives.isEmpty { return "未检测到光驱" }
-        let drive = model.drives.first(where: { $0.index == model.selectedDriveIndex }) ?? model.drives[0]
-        let name = drive.displayName
-        return name.count > 26 ? String(name.prefix(26)) + "…" : name
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule(style: .continuous).fill(Theme.card))
+        .overlay(Capsule(style: .continuous).strokeBorder(Theme.stroke, lineWidth: 1))
     }
 
     // MARK: - 主区域
 
     private var mainArea: some View {
         VStack(spacing: 14) {
+            if let update = updates.available {
+                updateBanner(update)
+            }
             if let banner = model.banner {
                 bannerView(banner)
             }
@@ -154,22 +124,65 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func updateBanner(_ info: UpdateInfo) -> some View {
+        HStack(spacing: 8) {
+            Icon("arrow.down.circle.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Theme.mint)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("发现新版本 \(info.version)")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("当前 \(updates.currentVersion) · 可自动下载并重启安装")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.secondary)
+            }
+            Spacer(minLength: 6)
+            Button(updates.isInstalling ? "安装中…" : "下载并安装") {
+                updates.install(info)
+            }
+            .disabled(updates.isInstalling)
+            .font(.system(size: 11))
+            Button("详情") {
+                model.showSettings = true
+            }
+            .font(.system(size: 11))
+            Button {
+                updates.available = nil
+            } label: {
+                Icon("xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Theme.mint.opacity(0.10))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(Theme.mint.opacity(0.25), lineWidth: 1)
+        )
+    }
+
     private func bannerView(_ banner: Banner) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: iconName(for: banner.kind))
+            Icon(iconName(for: banner.kind))
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(color(for: banner.kind))
+                .foregroundColor(color(for: banner.kind))
             Text(banner.text)
                 .font(.system(size: 11))
-                .foregroundStyle(.primary)
+                .foregroundColor(.primary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button {
                 model.banner = nil
             } label: {
-                Image(systemName: "xmark")
+                Icon("xmark")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
             }
             .buttonStyle(.plain)
         }
@@ -226,7 +239,7 @@ private struct DiscHeader: View {
                     Button("连接真实光驱") { model.exitDemo() }
                         .buttonStyle(.plain)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundColor(Theme.accent)
                 }
             }
 
@@ -234,7 +247,7 @@ private struct DiscHeader: View {
                 TextField("艺术家 / 乐队", text: $model.artist)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                     .frame(maxWidth: 260, alignment: .leading)
                     .disabled(model.isRipping)
 
@@ -296,7 +309,7 @@ private struct EmptyDiscView: View {
                     .font(.system(size: 19, weight: .semibold, design: .rounded))
                 Text(message)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 400)
                     .fixedSize(horizontal: false, vertical: true)
@@ -306,21 +319,19 @@ private struct EmptyDiscView: View {
                 Button {
                     model.refresh(force: true)
                 } label: {
-                    Label("重新扫描", systemImage: "arrow.clockwise")
+                    HStack(spacing: 5) { Icon("arrow.clockwise"); Text("重新扫描") }
                 }
-                .controlSize(.large)
 
                 Button {
                     model.loadDemo()
                 } label: {
-                    Label("打开演示光盘", systemImage: "sparkles")
+                    HStack(spacing: 5) { Icon("sparkles"); Text("打开演示光盘") }
                 }
-                .controlSize(.large)
             }
 
             Text("支持输出 AIFF / WAV / FLAC / ALAC / AAC · 全部由 macOS 原生编码器完成")
                 .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
+                .foregroundColor(Theme.tertiaryText)
 
             Spacer(minLength: 10)
         }
@@ -342,7 +353,7 @@ private struct RipFooter: View {
             HStack(spacing: 6) {
                 Text("倍速")
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                     .frame(width: 26, alignment: .leading)
 
                 ForEach(SpeedPreset.all) { preset in
@@ -359,12 +370,12 @@ private struct RipFooter: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: model.isRipping ? "stop.fill" : "arrow.down.to.line")
+                        Icon(model.isRipping ? "stop.fill" : "arrow.down.to.line")
                             .font(.system(size: 10, weight: .bold))
                         Text(model.isRipping ? "取消" : "开始抓取")
                             .font(.system(size: 12, weight: .semibold))
                     }
-                    .foregroundStyle(.white)
+                    .foregroundColor(.white)
                     .padding(.horizontal, 15)
                     .frame(height: 29)
                     .background(
@@ -387,13 +398,13 @@ private struct RipFooter: View {
             HStack(spacing: 8) {
                 Text(statusLine)
                     .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                     .lineLimit(1)
                 Spacer()
                 if model.overallProgress > 0 {
                     Text("\(Int((model.overallProgress * 100).rounded()))%")
                         .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                        .foregroundColor(Theme.tertiaryText)
                 }
             }
         }
@@ -409,7 +420,7 @@ private struct RipFooter: View {
         } label: {
             Text(preset.label)
                 .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(selected ? Color.white : Color.secondary)
+                .foregroundColor(selected ? Color.white : Color.secondary)
                 .frame(minWidth: 26)
                 .padding(.horizontal, 7)
                 .frame(height: 23)
@@ -428,7 +439,7 @@ private struct RipFooter: View {
         }
         .buttonStyle(.plain)
         .disabled(model.isRipping)
-        .help(preset.multiple == 0 ? "不限制速度" : "约 \(preset.multiple * 176) KB/s")
+        .helpTip(preset.multiple == 0 ? "不限制速度" : "约 \(preset.multiple * 176) KB/s")
     }
 
     private var statusLine: String {

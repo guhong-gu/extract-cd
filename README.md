@@ -1,7 +1,7 @@
 # CD 抓轨 · CD Ripper for macOS
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Platform](https://img.shields.io/badge/macOS-12%2B-black)
+![Platform](https://img.shields.io/badge/macOS-10.15%2B-black)
 
 一个原生 macOS 抓轨小工具：自动识别连接的光驱与音频 CD，列出曲目，按需选择倍速，
 把音轨抓成 AIFF / WAV / FLAC / ALAC / AAC，并可同时生成 CUE 索引与抓轨日志。
@@ -17,9 +17,12 @@
 
 | 芯片 | 系统版本 | 支持 |
 | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 12 Monterey 及以上 | ✅ 原生 |
-| Intel（2015 年及以后） | macOS 12 Monterey 及以上 | ✅ 原生（x86_64） |
-| Intel | macOS 11 Big Sur 及更早 | ❌ |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | ✅ 原生 |
+| Intel（2012 年及以后，能升级 Catalina 的机型） | macOS 10.15 Catalina 及以上 | ✅ 原生（x86_64） |
+| Intel | macOS 10.14 Mojave 及更早 | ❌（SwiftUI 不存在，需要 AppKit 重写界面） |
+
+发布包是 Universal 2：Apple Silicon 走 arm64 切片（最低 11.0），Intel 走 x86_64 切片（最低 10.15）。
+Catalina 上没有 SF Symbols，界面图标会自动降级为文本字形。
 
 ## 功能
 
@@ -38,6 +41,8 @@
 - **元数据与整理**
   - 双击/直接编辑专辑、艺术家、每首曲目名；文件名按 `NN - 曲名.ext` 生成。
   - 可选生成 `.cue` 索引与 `.log` 抓轨日志（引擎、倍速、时长、每首 PCM SHA1、重读次数）。
+- **自动更新**：在「设置」里可以开关自动检查更新；发现新版本可一键下载、替换并重启。
+  更新只查询 GitHub Releases，不上传任何数据。
 - **演示模式**：没有光驱也能完整体验界面与抓取流程（输出为 12 秒模拟音频）。
 - **硬件诊断**：菜单「文件 → 硬件诊断」（或 `--hwtest`）会打印光驱、TOC、倍速读写、
   音频读取的检测结果，方便排查“为什么没识别到光驱”。
@@ -52,9 +57,9 @@
 
 ## 下载
 
-- **预编译版**（Universal 2：Apple Silicon / Intel，macOS 12 Monterey 或更新）：
+- **预编译版**（Universal 2：Apple Silicon / Intel，macOS 10.15 Catalina 或更新）：
   到 [Releases](https://github.com/guhong-gu/cd-ripper/releases/latest) 下载
-  `CDRipper-1.1.0-universal.zip`，解压后把 `CDRipper.app` 拖进「应用程序」。
+  `CDRipper-1.2.0-universal.zip`，解压后把 `CDRipper.app` 拖进「应用程序」。
 - 也可以从源码自行编译，见[从源码构建](#从源码构建)。
 
 ## 快速开始
@@ -79,6 +84,19 @@
 > 既能降低噪音，也更容易一次读对。
 
 ---
+
+## 自动更新
+
+- 首次启动后会在后台检查一次（每天最多一次），只有发现新版本时才提示，不会自动安装。
+- 点击右上角齿轮打开「设置」，可以：
+  - 开关「自动检查更新」
+  - 手动「检查更新」
+  - 发现新版本后「下载并安装」——下载到临时目录、校验版本、替换 App 并自动重启
+  - 查看更新说明或打开发布页
+- 更新源固定为 `github.com/guhong-gu/cd-ripper` 的 Releases；只使用 HTTPS，不发送任何用户数据。
+- 如果 App 所在目录不可写（例如装在了系统级目录），会提示改为手动拖入。
+
+![设置与更新](docs/settings.png)
 
 ## 硬件诊断
 
@@ -109,6 +127,8 @@ BIN=./dist/CDRipper.app/Contents/MacOS/CDRipper
 $BIN --probe                 # 打印光驱 / 挂载 / 光盘信息后退出
 $BIN --hwtest                # 硬件诊断
 $BIN --toc-test              # 用合成数据校验 TOC 解析
+$BIN --version-test          # 校验版本比较逻辑
+$BIN --check-update          # 检查 GitHub 最新版本（可加 --current-version 1.0.0 模拟旧版本）
 $BIN --demo                  # 启动即加载演示光盘
 $BIN --snapshot out.png --demo --appearance light   # 渲染一张界面截图
 $BIN --selftest /tmp/out --format flac              # 无光驱自检：演示引擎，检查编码/CUE/日志
@@ -122,7 +142,7 @@ $BIN --selftest-volume /tmp/out2                    # 无光驱自检：卷读�
 ## 从源码构建
 
 构建机需要 macOS 14+ 与 Xcode 15+ 命令行工具（`xcrun swiftc`、`clang`、`afconvert`、`iconutil`）。
-产物是 Universal 2（arm64 + x86_64），最低运行 macOS 12 Monterey。
+产物是 Universal 2：arm64 切片最低 macOS 11.0，x86_64 切片最低 macOS 10.15。
 
 > 仓库暂未启用 CI：GitHub 托管的 macOS runner 需要付费额度，请在本地构建。
 
@@ -205,8 +225,10 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
   直读路径通过 ioctl 读取，错误以重试和补静音处理，日志中会如实记录。
 - 曲目名优先使用 CD-Text（系统提供时），其次从挂载的音轨文件名推断；
   没有接入 MusicBrainz 等在线元数据服务。
-- 最低支持 **macOS 12 Monterey**；发布包为 Universal 2，Apple Silicon 与 Intel 都能原生运行
-  （Intel 机型为 2015 年及以后、可升级到 Monterey 的型号）。macOS 11 及更早不支持。
+- 最低支持 **macOS 10.15 Catalina**（x86_64）/ **macOS 11 Big Sur**（arm64）；
+  macOS 10.14 及更早没有 SwiftUI，需要换成 AppKit 重写界面才能支持。
+- Catalina 上 SF Symbols 不可用，图标会降级为等宽文本字形，功能不受影响。
+- 自动更新下载的是 GitHub Release 里的 zip；升级后 App 仍是 ad-hoc 签名。
 - 部分把光驱设置为“忽略”的光盘不会出现在 Finder，但直读模式依然可用。
 
 ---

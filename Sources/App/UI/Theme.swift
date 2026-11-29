@@ -10,40 +10,77 @@ enum Theme {
     static let warn    = Color(red: 0.95, green: 0.60, blue: 0.16)
     static let danger  = Color(red: 0.91, green: 0.29, blue: 0.33)
 
-    static let windowTop = dynamic(
-        light: NSColor(calibratedRed: 0.973, green: 0.976, blue: 0.993, alpha: 1),
-        dark:  NSColor(calibratedRed: 0.094, green: 0.098, blue: 0.118, alpha: 1))
-    static let windowBottom = dynamic(
-        light: NSColor(calibratedRed: 0.929, green: 0.937, blue: 0.965, alpha: 1),
-        dark:  NSColor(calibratedRed: 0.067, green: 0.071, blue: 0.086, alpha: 1))
-    static let card = dynamic(
-        light: NSColor.white.withAlphaComponent(0.76),
-        dark:  NSColor.white.withAlphaComponent(0.05))
-    static let cardSolid = dynamic(
-        light: NSColor.white.withAlphaComponent(0.92),
-        dark:  NSColor(calibratedWhite: 0.135, alpha: 1))
-    static let sidebar = dynamic(
-        light: NSColor.white.withAlphaComponent(0.42),
-        dark:  NSColor.white.withAlphaComponent(0.022))
-    static let chip = dynamic(
-        light: NSColor.black.withAlphaComponent(0.055),
-        dark:  NSColor.white.withAlphaComponent(0.075))
-    static let stroke = dynamic(
-        light: NSColor.black.withAlphaComponent(0.075),
-        dark:  NSColor.white.withAlphaComponent(0.09))
-    static let divider = dynamic(
-        light: NSColor.black.withAlphaComponent(0.06),
-        dark:  NSColor.white.withAlphaComponent(0.07))
+    static var windowTop: Color {
+        dynamic(light: NSColor(calibratedRed: 0.973, green: 0.976, blue: 0.993, alpha: 1),
+                dark:  NSColor(calibratedRed: 0.094, green: 0.098, blue: 0.118, alpha: 1))
+    }
 
-    static var background: some View {
+    static var windowBottom: Color {
+        dynamic(light: NSColor(calibratedRed: 0.929, green: 0.937, blue: 0.965, alpha: 1),
+                dark:  NSColor(calibratedRed: 0.067, green: 0.071, blue: 0.086, alpha: 1))
+    }
+
+    static var card: Color {
+        dynamic(light: NSColor.white.withAlphaComponent(0.76),
+                dark:  NSColor.white.withAlphaComponent(0.05))
+    }
+
+    static var cardSolid: Color {
+        dynamic(light: NSColor.white.withAlphaComponent(0.92),
+                dark:  NSColor(calibratedWhite: 0.135, alpha: 1))
+    }
+
+    static var sidebar: Color {
+        dynamic(light: NSColor.white.withAlphaComponent(0.42),
+                dark:  NSColor.white.withAlphaComponent(0.022))
+    }
+
+    static var chip: Color {
+        dynamic(light: NSColor.black.withAlphaComponent(0.055),
+                dark:  NSColor.white.withAlphaComponent(0.075))
+    }
+
+    static var stroke: Color {
+        dynamic(light: NSColor.black.withAlphaComponent(0.075),
+                dark:  NSColor.white.withAlphaComponent(0.09))
+    }
+
+    static var divider: Color {
+        dynamic(light: NSColor.black.withAlphaComponent(0.06),
+                dark:  NSColor.white.withAlphaComponent(0.07))
+    }
+
+    static var tertiaryText: Color {
+        dynamic(light: NSColor.tertiaryLabelColor, dark: NSColor.tertiaryLabelColor)
+    }
+
+    static var background: LinearGradient {
         LinearGradient(colors: [windowTop, windowBottom], startPoint: .top, endPoint: .bottom)
     }
 
+    /// macOS 12+ 使用真正的动态颜色；更老的系统在切换外观后由 AppModel 触发重绘
     static func dynamic(light: NSColor, dark: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return isDark ? dark : light
-        })
+        if #available(macOS 12.0, *) {
+            return Color(nsColor: NSColor(name: nil) { appearance in
+                let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                return isDark ? dark : light
+            })
+        }
+        return fixed(isDark ? dark : light)
+    }
+
+    static var isDark: Bool {
+        let appearance = NSApplication.shared.effectiveAppearance
+        return appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+    }
+
+    static func fixed(_ color: NSColor) -> Color {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return .gray }
+        return Color(.sRGB,
+                     red: Double(rgb.redComponent),
+                     green: Double(rgb.greenComponent),
+                     blue: Double(rgb.blueComponent),
+                     opacity: Double(rgb.alphaComponent))
     }
 }
 
@@ -107,11 +144,11 @@ struct Pill: View {
     var body: some View {
         HStack(spacing: 4) {
             if let icon {
-                Image(systemName: icon).font(.system(size: 9, weight: .bold))
+                Icon(icon).font(.system(size: 9, weight: .bold))
             }
             Text(text).font(.system(size: 10.5, weight: .medium))
         }
-        .foregroundStyle(color)
+        .foregroundColor(color)
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
         .background(
@@ -132,9 +169,9 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
+            Icon(systemName)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(hovering ? Color.primary : Color.secondary)
+                .foregroundColor(hovering ? Color.primary : Color.secondary)
                 .frame(width: 28, height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -143,7 +180,7 @@ struct IconButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(help)
+        .helpTip(help)
     }
 }
 
@@ -165,6 +202,6 @@ struct RoundedProgressBar: View {
             }
         }
         .frame(height: height)
-        .animation(animated ? .easeOut(duration: 0.25) : nil, value: value)
+        .animation(animated ? .easeOut(duration: 0.25) : nil)
     }
 }
