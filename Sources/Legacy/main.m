@@ -4,6 +4,7 @@
 #import "CDScanner.h"
 #import "CDRipper.h"
 #import "CDUpdateManager.h"
+#import "CDMusicBrainz.h"
 
 static NSMutableDictionary *CDParseArguments(NSArray<NSString *> *arguments) {
     NSMutableDictionary *options = [NSMutableDictionary dictionary];
@@ -28,6 +29,8 @@ static NSMutableDictionary *CDParseArguments(NSArray<NSString *> *arguments) {
             options[@"currentVersion"] = arguments[++i];
         } else if ([arg isEqualToString:@"--version-test"]) {
             options[@"versionTest"] = @YES;
+        } else if ([arg isEqualToString:@"--mb-test"]) {
+            options[@"mbTest"] = @YES;
         } else if ([arg isEqualToString:@"--appearance"] && i + 1 < arguments.count) {
             options[@"appearance"] = arguments[++i];
         }
@@ -151,6 +154,37 @@ static int CDRunSelfTest(NSString *directory, NSString *formatName) {
     return 0;
 }
 
+static int CDRunMBTest(void) {
+    NSArray *offsets = @[@182, @14957, @33825, @47195, @63957, @77557,
+                         @93757, @111007, @128232, @145792, @161587];
+    NSMutableArray *tracks = [NSMutableArray array];
+    for (NSUInteger i = 0; i < offsets.count; i++) {
+        CDTrack *track = [[CDTrack alloc] init];
+        track.number = (NSInteger)i + 1;
+        track.title = @"Track";
+        track.startLBA = [offsets[i] integerValue] - 150;
+        track.frames = 1000;
+        track.isAudio = YES;
+        [tracks addObject:track];
+    }
+    CDDisc *disc = [[CDDisc alloc] init];
+    disc.tracks = tracks;
+    disc.source = CDDiscSourceDirect;
+    disc.leadoutLBA = 180000;
+
+    NSString *identifier = [CDMusicBrainz discIDForDisc:disc];
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:
+                               @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"];
+    BOOL valid = identifier.length == 28;
+    for (NSInteger i = 0; valid && i < (NSInteger)identifier.length; i++) {
+        unichar c = [identifier characterAtIndex:i];
+        if (![allowed characterIsMember:c]) valid = NO;
+    }
+    printf("discid: %s (length %lu)\n", identifier.UTF8String, (unsigned long)identifier.length);
+    printf(valid ? "MB TEST OK\n" : "MB TEST FAILED\n");
+    return valid ? 0 : 1;
+}
+
 static int CDRunVersionTest(void) {
     NSArray *cases = @[@[@"1.2.0", @"1.1.0", @YES], @[@"1.1.0", @"1.2.0", @NO],
                        @[@"1.10.0", @"1.9.9", @YES], @[@"1.2", @"1.2.0", @NO],
@@ -195,6 +229,9 @@ int main(int argc, const char *argv[]) {
 
         if (options[@"versionTest"]) {
             return CDRunVersionTest();
+        }
+        if (options[@"mbTest"]) {
+            return CDRunMBTest();
         }
         if (options[@"probe"]) {
             return CDRunProbe();

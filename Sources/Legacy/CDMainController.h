@@ -14,6 +14,13 @@
 @property (nonatomic) NSInteger speedMultiple;
 @property (nonatomic) BOOL makeCue;
 @property (nonatomic) BOOL makeLog;
+@property (nonatomic, copy) NSString *fileNamePattern;
+@property (nonatomic) NSInteger readOffset;
+@property (nonatomic, strong) NSButton *metadataButton;
+@property (nonatomic, strong) NSTextField *metadataStatusLabel;
+@property (nonatomic, strong) NSImageView *coverImageView;
+@property (nonatomic, strong) NSTextField *fileNameField;
+@property (nonatomic, strong) NSTextField *offsetField;
 @property (nonatomic, strong) CDUpdateManager *updates;
 @property (nonatomic) BOOL isRipping;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *selectedTracks;

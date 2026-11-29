@@ -102,7 +102,7 @@
     disc.tracks = tracks;
     disc.source = CDDiscSourceMounted;
     disc.totalDuration = total;
-    return disc;
+    return [self enrichDiscWithTOC:disc];
 }
 
 + (double)durationOfAudioFile:(NSURL *)url {
@@ -166,7 +166,45 @@
     disc.tracks = tracks;
     disc.source = CDDiscSourceDirect;
     disc.totalDuration = total;
+    disc.leadoutLBA = cd_toc_leadout(&toc);
     return disc;
+}
+
++ (CDDisc *)enrichDiscWithTOC:(CDDisc *)disc {
+    if (!disc.deviceBSD.length) return disc;
+    CDDrive *drive = nil;
+    for (CDDrive *candidate in [self drives]) {
+        if ([candidate.bsd isEqualToString:disc.deviceBSD]) { drive = candidate; break; }
+    }
+    if (!drive) return disc;
+    if (cd_open((int)drive.index) != CD_OK) return disc;
+
+    cd_toc toc;
+    memset(&toc, 0, sizeof(toc));
+    if (cd_read_toc(&toc) != CD_OK) {
+        cd_close();
+        return disc;
+    }
+
+    int count = cd_toc_count(&toc);
+    NSMutableDictionary *byNumber = [NSMutableDictionary dictionary];
+    for (int i = 0; i < count; i++) {
+        byNumber[@(cd_toc_number(&toc, i))] = @{ @"start": @(cd_toc_start(&toc, i)),
+                                                  @"frames": @(MAX(0, cd_toc_end(&toc, i) - cd_toc_start(&toc, i) + 1)) };
+    }
+    disc.leadoutLBA = cd_toc_leadout(&toc);
+    cd_close();
+
+    NSInteger matched = 0;
+    for (CDTrack *track in disc.tracks) {
+        NSDictionary *info = byNumber[@(track.number)];
+        if (info) {
+            track.startLBA = [info[@"start"] integerValue];
+            track.frames = [info[@"frames"] integerValue];
+            matched++;
+        }
+    }
+    return matched == (NSInteger)disc.tracks.count ? disc : disc;
 }
 
 + (NSDictionary<NSNumber *, NSString *> *)cdTextTitles {

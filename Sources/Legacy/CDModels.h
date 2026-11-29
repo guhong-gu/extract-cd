@@ -50,6 +50,7 @@ typedef NS_ENUM(NSInteger, CDTrackState) {
 @property (nonatomic, strong) NSArray<CDTrack *> *tracks;
 @property (nonatomic) CDDiscSource source;
 @property (nonatomic) double totalDuration;
+@property (nonatomic) NSInteger leadoutLBA;
 
 - (NSString *)totalDurationText;
 - (NSString *)signature;

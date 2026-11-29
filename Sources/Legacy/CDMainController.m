@@ -1,5 +1,6 @@
 #import "CDMainController.h"
 #import "CDScanner.h"
+#import "CDMusicBrainz.h"
 #import <QuartzCore/QuartzCore.h>
 
 @interface CDFlippedView : NSView
@@ -64,6 +65,8 @@
     if ([defaults objectForKey:@"legacySpeed"] != nil) _speedMultiple = [defaults integerForKey:@"legacySpeed"];
     _makeCue = [defaults objectForKey:@"legacyMakeCue"] != nil ? [defaults boolForKey:@"legacyMakeCue"] : YES;
     _makeLog = [defaults objectForKey:@"legacyMakeLog"] != nil ? [defaults boolForKey:@"legacyMakeLog"] : YES;
+    _fileNamePattern = [defaults stringForKey:@"legacyFileNamePattern"] ?: @"%n - %t";
+    _readOffset = [defaults integerForKey:@"legacyReadOffset"];
 
     _drives = [NSMutableArray array];
     _selectedTracks = [NSMutableSet set];
@@ -342,6 +345,28 @@
     [content addSubview:self.logScroll];
 
     self.logVisible = YES;
+
+    // 元数据（XLD 风格的 MusicBrainz 查询）
+    CGFloat my = 470;
+    [sidebar addSubview:[self section:@"元数据" frame:NSMakeRect(16, my, 238, 14)]];
+    my += 18;
+    self.metadataButton = [[NSButton alloc] initWithFrame:NSMakeRect(16, my, 238, 26)];
+    self.metadataButton.bezelStyle = NSBezelStyleRounded;
+    self.metadataButton.title = @"从 MusicBrainz 查询";
+    self.metadataButton.font = [NSFont systemFontOfSize:11];
+    self.metadataButton.target = self;
+    self.metadataButton.action = @selector(lookupMetadata:);
+    [sidebar addSubview:self.metadataButton];
+    my += 32;
+    self.metadataStatusLabel = [self label:@"自动匹配专辑、艺术家、曲目名，并下载封面。"
+                                    frame:NSMakeRect(16, my, 238, 30) size:9 color:[NSColor secondaryLabelColor]];
+    self.metadataStatusLabel.maximumNumberOfLines = 2;
+    [sidebar addSubview:self.metadataStatusLabel];
+    my += 34;
+    self.coverImageView = [[NSImageView alloc] initWithFrame:NSMakeRect(16, my, 56, 56)];
+    self.coverImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
+    self.coverImageView.hidden = YES;
+    [sidebar addSubview:self.coverImageView];
 }
 
 #pragma mark - 控件辅助
@@ -583,6 +608,17 @@
 
 - (void)controlTextDidEndEditing:(NSNotification *)notification {
     NSTextField *field = notification.object;
+    if (field == self.fileNameField) {
+        self.fileNamePattern = field.stringValue.length ? field.stringValue : @"%n - %t";
+        field.stringValue = self.fileNamePattern;
+        [[NSUserDefaults standardUserDefaults] setObject:self.fileNamePattern forKey:@"legacyFileNamePattern"];
+        return;
+    }
+    if (field == self.offsetField) {
+        self.readOffset = field.integerValue;
+        [[NSUserDefaults standardUserDefaults] setInteger:self.readOffset forKey:@"legacyReadOffset"];
+        return;
+    }
     if (field.tag < 0 || field.tag >= (NSInteger)self.disc.tracks.count) return;
     CDTrack *track = self.disc.tracks[field.tag];
     track.title = field.stringValue;
@@ -600,6 +636,8 @@
     }
     self.makeCue = self.cueCheck.state == NSControlStateValueOn;
     self.makeLog = self.logCheck.state == NSControlStateValueOn;
+    if (self.fileNameField) self.fileNamePattern = self.fileNameField.stringValue;
+    if (self.offsetField) self.readOffset = self.offsetField.integerValue;
 
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     [defaults setInteger:self.format forKey:@"legacyFormat"];
@@ -607,6 +645,8 @@
     [defaults setInteger:self.speedMultiple forKey:@"legacySpeed"];
     [defaults setBool:self.makeCue forKey:@"legacyMakeCue"];
     [defaults setBool:self.makeLog forKey:@"legacyMakeLog"];
+    [defaults setObject:self.fileNamePattern forKey:@"legacyFileNamePattern"];
+    [defaults setInteger:self.readOffset forKey:@"legacyReadOffset"];
 }
 
 - (void)chooseFolder:(id)sender {
@@ -647,6 +687,60 @@
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{ [self refreshDrivesAndDisc:YES]; });
+}
+
+#pragma mark - 元数据
+
+- (void)lookupMetadata:(id)sender {
+    if (!self.disc || self.disc.tracks.count == 0) {
+        NSBeep();
+        return;
+    }
+    self.metadataButton.enabled = NO;
+    self.metadataStatusLabel.stringValue = @"正在查询 MusicBrainz…";
+    [self logLine:@"正在通过 MusicBrainz 查询元数据…" level:CDRipLogInfo];
+
+    __weak typeof(self) weakSelf = self;
+    [CDMusicBrainz lookupDisc:self.disc completion:^(CDMusicBrainzMatch *match, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) self = weakSelf;
+            if (!self) return;
+            self.metadataButton.enabled = YES;
+            if (!match) {
+                self.metadataStatusLabel.stringValue = error.localizedDescription ?: @"查询失败";
+                [self logLine:[NSString stringWithFormat:@"元数据查询失败：%@",
+                               error.localizedDescription ?: @"未知错误"] level:CDRipLogWarning];
+                return;
+            }
+            self.albumField.stringValue = match.album;
+            self.artistField.stringValue = match.artist ?: @"";
+            for (CDTrack *track in self.disc.tracks) {
+                NSString *title = match.trackTitles[@(track.number)];
+                if (title.length) track.title = title;
+            }
+            [self.table reloadData];
+            [self updateDiscHeader];
+            self.metadataStatusLabel.stringValue = [NSString stringWithFormat:@"已匹配：%@", match.album];
+            [self logLine:[NSString stringWithFormat:@"MusicBrainz 匹配成功：%@ — %@",
+                           match.album, match.artist ?: @""] level:CDRipLogSuccess];
+
+            [CDMusicBrainz fetchCoverForRelease:match.releaseID completion:^(NSData *data) {
+                if (!data.length) return;
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    NSImage *image = [[NSImage alloc] initWithData:data];
+                    if (image) {
+                        self.coverImageView.image = image;
+                        self.coverImageView.hidden = NO;
+                        NSString *path = [self.outputPath stringByAppendingPathComponent:@"cover.jpg"];
+                        [[NSFileManager defaultManager] createDirectoryAtPath:self.outputPath
+                                                  withIntermediateDirectories:YES attributes:nil error:NULL];
+                        [data writeToFile:path atomically:YES];
+                        [self logLine:@"封面已保存：cover.jpg" level:CDRipLogInfo];
+                    }
+                });
+            }];
+        });
+    }];
 }
 
 #pragma mark - 抓取
@@ -695,6 +789,8 @@
     request.deviceBSD = self.disc.deviceBSD;
     request.makeCue = self.makeCue;
     request.makeLog = self.makeLog;
+    request.fileNamePattern = self.fileNamePattern;
+    request.readOffset = self.readOffset;
     request.isDemo = self.disc.source == CDDiscSourceDemo;
 
     [self logLine:[NSString stringWithFormat:@"开始抓取 %lu 首曲目 · %@ · 倍速 %@",
@@ -845,7 +941,7 @@
         return;
     }
 
-    NSView *sheet = [[CDFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 500, 430)];
+    NSView *sheet = [[CDFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 500, 540)];
     self.settingsView = sheet;
 
     NSTextField *title = [self label:@"设置" frame:NSMakeRect(18, 14, 200, 22)
@@ -924,7 +1020,35 @@
                              frame:NSMakeRect(18, 344, 460, 16) size:9 color:[NSColor tertiaryLabelColor]];
     [sheet addSubview:tip];
 
-    NSButton *close = [[NSButton alloc] initWithFrame:NSMakeRect(420, 384, 60, 28)];
+    NSTextField *ripTitle = [self label:@"抓取" frame:NSMakeRect(18, 366, 200, 16)
+                                   size:11 weight:NSFontWeightSemibold color:[NSColor secondaryLabelColor]];
+    [sheet addSubview:ripTitle];
+
+    NSTextField *patternLabel = [self label:@"文件名" frame:NSMakeRect(18, 394, 60, 16)
+                                       size:10 weight:NSFontWeightRegular color:[NSColor secondaryLabelColor]];
+    [sheet addSubview:patternLabel];
+    self.fileNameField = [[NSTextField alloc] initWithFrame:NSMakeRect(82, 390, 300, 24)];
+    self.fileNameField.font = [NSFont systemFontOfSize:11];
+    self.fileNameField.stringValue = self.fileNamePattern ?: @"%n - %t";
+    self.fileNameField.delegate = self;
+    [sheet addSubview:self.fileNameField];
+    NSTextField *patternHint = [self label:@"%n 曲号 · %N 序号 · %t 标题 · %a 艺术家 · %A 专辑"
+                                     frame:NSMakeRect(82, 372, 380, 14) size:9 color:[NSColor tertiaryLabelColor]];
+    [sheet addSubview:patternHint];
+
+    NSTextField *offsetLabel = [self label:@"读取偏移" frame:NSMakeRect(18, 424, 60, 16)
+                                      size:10 weight:NSFontWeightRegular color:[NSColor secondaryLabelColor]];
+    [sheet addSubview:offsetLabel];
+    self.offsetField = [[NSTextField alloc] initWithFrame:NSMakeRect(82, 420, 70, 24)];
+    self.offsetField.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+    self.offsetField.stringValue = [NSString stringWithFormat:@"%ld", (long)self.readOffset];
+    self.offsetField.delegate = self;
+    [sheet addSubview:self.offsetField];
+    NSTextField *offsetHint = [self label:@"采样；0 = 不校正（常见 +6 / +667 / +102）"
+                                    frame:NSMakeRect(160, 424, 300, 16) size:9 color:[NSColor tertiaryLabelColor]];
+    [sheet addSubview:offsetHint];
+
+    NSButton *close = [[NSButton alloc] initWithFrame:NSMakeRect(420, 492, 60, 28)];
     close.bezelStyle = NSBezelStyleRounded;
     close.title = @"关闭";
     close.target = self;

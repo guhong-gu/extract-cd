@@ -38,6 +38,8 @@ typedef NS_ENUM(NSInteger, CDRipLogLevel) {
 @property (nonatomic) BOOL makeCue;
 @property (nonatomic) BOOL makeLog;
 @property (nonatomic) BOOL isDemo;
+@property (nonatomic, copy) NSString *fileNamePattern;
+@property (nonatomic) NSInteger readOffset;
 @end
 
 @interface CDRipArtifact : NSObject

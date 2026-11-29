@@ -246,8 +246,7 @@
             continue;
         }
 
-        CC_SHA1_CTX sha;
-        CC_SHA1_Init(&sha);
+        NSMutableData *pcmData = [NSMutableData data];
         NSInteger position = 0;
         int chunkSize = 32;
         NSInteger errors = 0;
@@ -286,9 +285,7 @@
                 errors++;
                 uint8_t silence[CD_SECTOR_RAW];
                 memset(silence, 0, sizeof(silence));
-                NSData *data = [NSData dataWithBytes:silence length:sizeof(silence)];
-                [handle writeData:data];
-                CC_SHA1_Update(&sha, silence, (CC_LONG)sizeof(silence));
+                [pcmData appendBytes:silence length:sizeof(silence)];
                 position++;
                 [self trackProgress:track.number fraction:(double)position / (double)frames
                               index:index total:total];
@@ -307,8 +304,7 @@
                 for (int i = 0; i < 1176; i++) swapped[i] = (uint16_t)((source[i] >> 8) | (source[i] << 8));
                 [pcm appendBytes:swapped length:sizeof(swapped)];
             }
-            [handle writeData:pcm];
-            CC_SHA1_Update(&sha, pcm.bytes, (CC_LONG)pcm.length);
+            [pcmData appendData:pcm];
 
             position += readSectors;
             chunkSize = MIN(32, chunkSize * 2);
@@ -322,6 +318,11 @@
             }
         }
 
+        NSData *adjusted = [self adjustPCM:pcmData
+                                    offset:request.readOffset
+                                  startLBA:start
+                                    frames:frames];
+        [handle writeData:adjusted];
         [handle closeFile];
 
         if (trackFailed) {
@@ -333,7 +334,7 @@
         }
 
         unsigned char digest[CC_SHA1_DIGEST_LENGTH];
-        CC_SHA1_Final(digest, &sha);
+        CC_SHA1(adjusted.bytes, (CC_LONG)adjusted.length, digest);
         NSString *sha1 = [self hexString:digest length:CC_SHA1_DIGEST_LENGTH];
 
         NSURL *finalURL = [self outputURLForTrack:track];
@@ -538,6 +539,34 @@
     });
 }
 
+- (NSData *)adjustPCM:(NSData *)pcm offset:(NSInteger)samples startLBA:(NSInteger)start frames:(NSInteger)frames {
+    if (samples == 0 || pcm.length == 0) return pcm;
+    NSInteger shift = labs(samples) * 4;
+    NSMutableData *result = [NSMutableData data];
+
+    if (samples > 0) {
+        NSUInteger cut = MIN((NSUInteger)shift, pcm.length);
+        [result appendData:[pcm subdataWithRange:NSMakeRange(cut, pcm.length - cut)]];
+        NSUInteger needed = pcm.length - result.length;
+        if (needed > 0) {
+            int sectors = (int)MIN(32, MAX(1, (needed + CD_SECTOR_BYTES - 1) / CD_SECTOR_BYTES));
+            uint8_t buffer[32 * CD_SECTOR_BYTES];
+            int bad = 0, c2 = 0;
+            if (cd_read_audio((uint32_t)(start + frames), sectors, buffer, (int)sizeof(buffer), &bad, &c2, NULL) == CD_OK) {
+                NSUInteger available = (NSUInteger)sectors * CD_SECTOR_BYTES;
+                [result appendBytes:buffer length:MIN(needed, available)];
+            }
+        }
+        if (result.length < pcm.length) [result increaseLengthBy:pcm.length - result.length];
+        return [result subdataWithRange:NSMakeRange(0, pcm.length)];
+    }
+
+    NSUInteger pad = MIN((NSUInteger)shift, pcm.length);
+    [result increaseLengthBy:pad];
+    [result appendData:[pcm subdataWithRange:NSMakeRange(0, pcm.length - pad)]];
+    return result;
+}
+
 - (NSData *)wavHeaderForPCMBytes:(NSInteger)bytes {
     uint8_t header[44];
     memcpy(header, "RIFF", 4);
@@ -561,8 +590,24 @@
     return [NSData dataWithBytes:header length:44];
 }
 
+- (NSString *)fileNameForTrack:(CDTrack *)track {
+    NSString *pattern = self.request.fileNamePattern.length ? self.request.fileNamePattern : @"%n - %t";
+    NSMutableString *name = [pattern mutableCopy];
+    [name replaceOccurrencesOfString:@"%%" withString:@"\x01" options:0 range:NSMakeRange(0, name.length)];
+    [name replaceOccurrencesOfString:@"%n" withString:[NSString stringWithFormat:@"%02ld", (long)track.number] options:0 range:NSMakeRange(0, name.length)];
+    [name replaceOccurrencesOfString:@"%N" withString:[NSString stringWithFormat:@"%ld", (long)track.number] options:0 range:NSMakeRange(0, name.length)];
+    [name replaceOccurrencesOfString:@"%t" withString:track.title ?: @"" options:0 range:NSMakeRange(0, name.length)];
+    [name replaceOccurrencesOfString:@"%a" withString:self.request.artist ?: @"" options:0 range:NSMakeRange(0, name.length)];
+    [name replaceOccurrencesOfString:@"%A" withString:self.request.album ?: @"" options:0 range:NSMakeRange(0, name.length)];
+    [name replaceOccurrencesOfString:@"\x01" withString:@"%" options:0 range:NSMakeRange(0, name.length)];
+    if ([name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]].length == 0) {
+        name = [track.title mutableCopy] ?: [@"未命名" mutableCopy];
+    }
+    return CDSafeFileName(name);
+}
+
 - (NSURL *)outputURLForTrack:(CDTrack *)track {
-    NSString *base = [NSString stringWithFormat:@"%02ld - %@", (long)track.number, CDSafeFileName(track.title)];
+    NSString *base = [self fileNameForTrack:track];
     NSString *ext = [CDRipper formatExtension:self.request.format];
     NSURL *desired = [self.request.outputDirectory URLByAppendingPathComponent:
                       [NSString stringWithFormat:@"%@.%@", base, ext]];
