@@ -158,8 +158,12 @@
     // 侧栏
     CDFlippedView *sidebar = [[CDFlippedView alloc] initWithFrame:NSMakeRect(0, 58, 270, 642)];
     sidebar.autoresizingMask = NSViewHeightSizable;
-    sidebar.wantsLayer = YES;
-    sidebar.layer.backgroundColor = [NSColor underPageBackgroundColor].CGColor;
+    NSVisualEffectView *sidebarVibrancy = [[NSVisualEffectView alloc] initWithFrame:sidebar.bounds];
+    sidebarVibrancy.material = NSVisualEffectMaterialSidebar;
+    sidebarVibrancy.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    sidebarVibrancy.state = NSVisualEffectStateFollowsWindowActiveState;
+    sidebarVibrancy.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [sidebar addSubview:sidebarVibrancy positioned:NSWindowBelow relativeTo:nil];
     [root addSubview:sidebar];
 
     CGFloat y = 16;
@@ -326,9 +330,13 @@
     [content addSubview:self.statusLabel];
 
     self.startButton = [[NSButton alloc] initWithFrame:NSMakeRect(580, 424, 150, 32)];
-    self.startButton.bezelStyle = NSBezelStyleRounded;
-    self.startButton.title = @"开始抓取";
-    self.startButton.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+    self.startButton.bordered = NO;
+    self.startButton.wantsLayer = YES;
+    self.startButton.layer.backgroundColor = [NSColor colorWithRed:0.980 green:0.176 blue:0.282 alpha:1.0].CGColor;
+    self.startButton.layer.cornerRadius = 16;
+    self.startButton.attributedTitle = [[NSAttributedString alloc] initWithString:@"↓  开始抓取"
+        attributes:@{NSForegroundColorAttributeName: [NSColor whiteColor],
+                     NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold]}];
     self.startButton.target = self;
     self.startButton.action = @selector(startRip:);
     [content addSubview:self.startButton];
@@ -609,7 +617,7 @@
             case CDTrackStateIdle: label.stringValue = @"等待"; label.textColor = [NSColor tertiaryLabelColor]; break;
             case CDTrackStateWorking:
                 label.stringValue = [NSString stringWithFormat:@"抓取中 %.0f%%", track.progress * 100];
-                label.textColor = [NSColor systemBlueColor];
+                label.textColor = [NSColor systemRedColor];
                 break;
             case CDTrackStateDone: label.stringValue = @"已完成"; label.textColor = [NSColor systemGreenColor]; break;
             case CDTrackStateWarning: label.stringValue = track.note ?: @"有错误"; label.textColor = [NSColor systemOrangeColor]; break;
@@ -920,7 +928,7 @@
     y -= 28;
     self.writeTagsCheck = [[NSButton alloc] initWithFrame:NSMakeRect(left, y, 230, 20)];
     self.writeTagsCheck.buttonType = NSButtonTypeSwitch;
-    self.writeTagsCheck.title = @"写入 FLAC 标签";
+    self.writeTagsCheck.title = @"写入标签（FLAC/AIFF/WAV）";
     self.writeTagsCheck.state = self.writeTags ? NSControlStateValueOn : NSControlStateValueOff;
     self.writeTagsCheck.target = self;
     self.writeTagsCheck.action = @selector(settingsChanged:);

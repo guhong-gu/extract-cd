@@ -12,6 +12,7 @@ struct SidebarView: View {
                     metadataSection
                     outputSection
                     engineSection
+                    tipsSection
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 18)
@@ -19,10 +20,6 @@ struct SidebarView: View {
             }
 
             Spacer(minLength: 0)
-
-            tipsCard
-                .padding(.horizontal, 16)
-                .padding(.bottom, 10)
 
             VStack(alignment: .leading, spacing: 6) {
                 Divider().overlay(Theme.divider)
@@ -42,29 +39,16 @@ struct SidebarView: View {
             .padding(.vertical, 12)
         }
         .frame(maxHeight: .infinity)
-        .background(Theme.sidebar)
+        .background(VisualEffectBackground(material: .sidebar))
     }
 
-    private var tipsCard: some View {
+    private var tipsSection: some View {
         VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 5) {
-                Icon("lightbulb")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundColor(Theme.warn)
-                Text("小贴士")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.secondary)
-            }
+            sectionHeader("小贴士")
             tipRow("1× 最安静，适合边听边抓", icon: "speaker.slash")
             tipRow("直读模式会真正调整光驱转速", icon: "speedometer")
             tipRow("无损格式更适合长期归档", icon: "archivebox")
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Theme.chip.opacity(0.45))
-        )
     }
 
     private func tipRow(_ text: String, icon: String) -> some View {
@@ -143,12 +127,13 @@ struct SidebarView: View {
                     Text(model.isLookingUpMetadata ? "正在查询…" : "从 MusicBrainz 查询")
                         .font(.system(size: 11, weight: .medium))
                 }
+                .foregroundColor(Theme.accent)
                 .padding(.horizontal, 9)
-                .padding(.vertical, 6)
-                .frame(maxWidth: .infinity)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Theme.chip.opacity(0.75))
+                        .fill(Theme.accent.opacity(0.08))
                 )
             }
             .buttonStyle(.plain)
@@ -221,12 +206,12 @@ struct SidebarView: View {
 
             VStack(alignment: .leading, spacing: 5) {
                 Toggle("生成 CUE 索引", isOn: $model.makeCue)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 11.5))
+                    .toggleStyle(RedCheckboxStyle())
+                        .font(.system(size: 11.5))
                     .disabled(model.isRipping)
                 Toggle("生成抓轨日志", isOn: $model.makeLog)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 11.5))
+                    .toggleStyle(RedCheckboxStyle())
+                        .font(.system(size: 11.5))
                     .disabled(model.isRipping)
             }
         }
@@ -268,7 +253,7 @@ struct SidebarView: View {
     private func sectionHeader(_ title: String, trailing: AnyView? = nil) -> some View {
         HStack {
             Text(title)
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundColor(.secondary)
             Spacer()
             if let trailing { trailing }
@@ -319,14 +304,9 @@ private struct DriveCard: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(selected ? Theme.accent.opacity(0.08)
-                                   : (hovering ? Theme.chip.opacity(0.7) : Color.clear))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(selected ? Theme.accent.opacity(0.30) : Theme.stroke,
-                                  lineWidth: 1)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(selected ? Theme.accent.opacity(0.12)
+                                   : (hovering ? Theme.rowHover : Color.clear))
             )
         }
         .buttonStyle(.plain)

@@ -77,7 +77,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.6.2"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.7.0"
     }
 
     init() {

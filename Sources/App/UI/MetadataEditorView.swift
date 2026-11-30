@@ -122,7 +122,7 @@ struct MetadataEditorView: View {
 
             Rectangle().fill(Theme.divider).frame(height: 1)
             HStack {
-                Text("提示：标签写入目前支持 FLAC；CUE 与日志会包含全部字段。")
+                Text("提示：FLAC / AIFF / WAV 可写标签；CUE 与日志会包含全部字段。")
                     .font(.system(size: 9))
                     .foregroundColor(Theme.tertiaryText)
                 Spacer()

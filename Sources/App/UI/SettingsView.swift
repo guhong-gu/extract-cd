@@ -65,7 +65,7 @@ struct SettingsView: View {
             }
 
             Toggle("自动检查更新", isOn: $updates.autoCheck)
-                .toggleStyle(.checkbox)
+                .toggleStyle(RedCheckboxStyle())
                 .font(.system(size: 11.5))
 
             Text("每天最多检查一次；发现新版本只提示，由你决定是否安装。")
@@ -260,7 +260,7 @@ struct SettingsView: View {
 
             toggleRow("峰值归一化", $model.audio.normalize)
             toggleRow("保留原始 WAV", $model.audio.keepRawWAV)
-            toggleRow("写入 FLAC 标签", $model.writeTags)
+            toggleRow("写入标签（FLAC/AIFF/WAV）", $model.writeTags)
             toggleRow("嵌入专辑封面", $model.embedCover)
         }
     }
@@ -317,7 +317,7 @@ struct SettingsView: View {
 
     private func toggleRow(_ title: String, _ binding: Binding<Bool>) -> some View {
         Toggle(title, isOn: binding)
-            .toggleStyle(.checkbox)
+            .toggleStyle(RedCheckboxStyle())
             .font(.system(size: 10.5))
     }
 

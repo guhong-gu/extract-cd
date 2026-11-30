@@ -7,10 +7,13 @@
 按需选择采样率、位深、声道与倍速，把音轨抓成 AIFF / WAV / FLAC / ALAC / AAC，
 可写入 FLAC 标签、生成 CUE 与带质量报告的抓轨日志。
 
-界面用 SwiftUI，抓取层直接和光驱打交道：读 TOC、读 2352 字节的 CD-DA 扇区、
-设置光驱读取倍速。全程本地运行，不联网、不上传任何数据。
+界面用 SwiftUI，参考 Apple Music 的设计：半透明侧栏、红色强调色、大尺寸专辑封面、
+无边框曲目列表和底部播放条式操作栏。抓取层直接和光驱打交道：读 TOC、读 2352 字节的 CD-DA 扇区、
+设置光驱读取倍速。全程本地运行，不上传任何用户数据。
 
 ![界面预览](docs/ui-light.png)
+
+> 1.7.0 起采用 Apple Music 风格界面；Intel / AppKit 版保留原生控件，并同步红色强调色。
 
 ---
 
@@ -18,12 +21,12 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.6.2-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.6.2-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.7.0-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.7.0-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
-因此 Intel 可以一直下探到 10.11；1.6.2 起两版的抓轨参数、标签、元数据编辑器与目录整理功能对齐（界面实现不同）。
+因此 Intel 可以一直下探到 10.11；1.7.0 起两版的抓轨参数、标签、元数据编辑器与目录整理功能对齐（界面实现不同）。
 
 ## 功能
 
@@ -73,8 +76,8 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.6.2-arm64.dmg` |
-| Intel | `ExtractCD-1.6.2-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `ExtractCD-1.7.0-arm64.dmg` |
+| Intel | `ExtractCD-1.7.0-x86_64.dmg` |
 
 打开 DMG，把 `Extract CD.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
 窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。

@@ -13,7 +13,7 @@ struct ContentView: View {
                 Rectangle().fill(Theme.divider).frame(height: 1)
                 HStack(spacing: 0) {
                     SidebarView()
-                        .frame(width: 286)
+                        .frame(width: 260)
                     Rectangle().fill(Theme.divider).frame(width: 1)
                     mainArea
                 }
@@ -66,7 +66,14 @@ struct ContentView: View {
         }
         .padding(.leading, 78)
         .padding(.trailing, 14)
-        .frame(height: 54)
+        .frame(height: 58)
+        .background(VisualEffectBackground(material: .headerView))
+        .overlay(
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Rectangle().fill(Theme.divider).frame(height: 1)
+            }
+        )
     }
 
     private var driveMenu: some View {
@@ -244,49 +251,68 @@ private struct DiscHeader: View {
     let disc: Disc
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(alignment: .center, spacing: 10) {
-                TextField("未命名专辑", text: $model.album)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 23, weight: .semibold, design: .rounded))
-                    .disabled(model.isRipping)
+        HStack(alignment: .bottom, spacing: 18) {
+            ArtworkView(image: model.coverImage, size: 148, corner: 10)
 
-                Spacer(minLength: 6)
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(alignment: .center, spacing: 8) {
+                    TextField("未命名专辑", text: $model.album)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 28, weight: .bold))
+                        .disabled(model.isRipping)
 
-                if model.isDemo {
-                    Pill(text: "演示模式", icon: "opticaldisc", color: Theme.warn)
-                    Button("连接真实光驱") { model.exitDemo() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundColor(Theme.accent)
+                    Spacer(minLength: 4)
+
+                    if model.isDemo {
+                        Pill(text: "演示模式", icon: "opticaldisc", color: Theme.warn)
+                        Button("连接真实光驱") { model.exitDemo() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundColor(Theme.accent)
+                    }
                 }
-            }
 
-            HStack(spacing: 9) {
                 TextField("艺术家 / 乐队", text: $model.artist)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12))
+                    .font(.system(size: 14))
                     .foregroundColor(.secondary)
-                    .frame(maxWidth: 260, alignment: .leading)
+                    .frame(maxWidth: 420, alignment: .leading)
                     .disabled(model.isRipping)
 
-                Button("编辑元数据…") { model.showMetadataEditor = true }
+                HStack(spacing: 7) {
+                    Pill(text: "音频 CD", icon: "opticaldisc", color: Theme.accent)
+                    Pill(text: "\(disc.tracks.count) 首", color: Color.secondary)
+                    Pill(text: disc.totalDurationText, icon: "clock", color: Color.secondary)
+                    if !model.year.isEmpty { Pill(text: model.year, color: Color.secondary) }
+                    if !model.genre.isEmpty { Pill(text: model.genre, color: Color.secondary) }
+                    Pill(text: sourceLabel, icon: "internaldrive", color: Theme.mint)
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        model.lookupMetadata()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Icon("music.note.list").font(.system(size: 10, weight: .semibold))
+                            Text(model.isLookingUpMetadata ? "查询中…" : "查询元数据")
+                                .font(.system(size: 11, weight: .semibold))
+                        }
+                        .foregroundColor(Theme.accent)
+                    }
                     .buttonStyle(.plain)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundColor(Theme.accent)
-                    .disabled(model.isRipping)
+                    .disabled(model.disc == nil || model.isLookingUpMetadata)
 
-                Divider().frame(height: 11)
-
-                Pill(text: "音频 CD", icon: "opticaldisc", color: Theme.accent)
-                Pill(text: "\(disc.tracks.count) 首", color: Color.secondary)
-                Pill(text: disc.totalDurationText, icon: "clock", color: Color.secondary)
-                Pill(text: sourceLabel, icon: "internaldrive", color: Theme.mint)
-                Pill(text: model.engineBadge, icon: "speedometer", color: Theme.accent2)
-
-                Spacer(minLength: 0)
+                    Button("编辑元数据…") { model.showMetadataEditor = true }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .disabled(model.isRipping)
+                }
+                .padding(.top, 1)
             }
+            Spacer(minLength: 0)
         }
+        .padding(.bottom, 2)
     }
 
     private var sourceLabel: String {
@@ -374,90 +400,93 @@ private struct RipFooter: View {
     }
 
     var body: some View {
-        VStack(spacing: 9) {
-            HStack(spacing: 6) {
-                Text("倍速")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(.secondary)
-                    .frame(width: 26, alignment: .leading)
+        HStack(spacing: 12) {
+            ArtworkView(image: model.coverImage, size: 42, corner: 6)
 
-                ForEach(SpeedPreset.all) { preset in
-                    speedChip(preset)
-                }
-
-                Spacer(minLength: 8)
-
-                Button {
-                    if model.isRipping {
-                        model.cancelRip()
-                    } else {
-                        model.startRip()
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Icon(model.isRipping ? "stop.fill" : "arrow.down.to.line")
-                            .font(.system(size: 10, weight: .bold))
-                        Text(model.isRipping ? "取消" : "开始抓取")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 15)
-                    .frame(height: 29)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(model.isRipping ? Theme.danger : Theme.accent)
-                    )
-                    .shadow(color: (model.isRipping ? Theme.danger : Theme.accent).opacity(0.28),
-                            radius: 6, x: 0, y: 2)
-                    .opacity(model.isRipping || canRip ? 1 : 0.4)
-                }
-                .buttonStyle(.plain)
-                .disabled(!model.isRipping && !canRip)
-            }
-
-            RoundedProgressBar(value: model.overallProgress, height: 5)
-
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.album.isEmpty ? "未命名专辑" : model.album)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
                 Text(statusLine)
-                    .font(.system(size: 10))
+                    .font(.system(size: 9.5))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
-                Spacer()
-                if model.overallProgress > 0 {
-                    Text("\(Int((model.overallProgress * 100).rounded()))%")
-                        .font(.system(size: 10, design: .monospaced))
+            }
+            .frame(width: 230, alignment: .leading)
+
+            VStack(spacing: 4) {
+                RoundedProgressBar(value: model.overallProgress, height: 4)
+                HStack(spacing: 6) {
+                    Text(model.isRipping ? "抓取中" : "抓取进度")
+                        .font(.system(size: 9))
                         .foregroundColor(Theme.tertiaryText)
+                    Spacer()
+                    if model.overallProgress > 0 {
+                        Text("\(Int((model.overallProgress * 100).rounded()))%")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundColor(Theme.tertiaryText)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity)
+
+            Menu {
+                ForEach(SpeedPreset.all) { preset in
+                    Button {
+                        model.speedMultiple = preset.multiple
+                    } label: {
+                        Text(preset.label + (model.speedMultiple == preset.multiple ? "  ✓" : ""))
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Icon("speedometer").font(.system(size: 9, weight: .semibold))
+                    Text(SpeedPreset.label(for: model.speedMultiple))
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Icon("chevron.down").font(.system(size: 7, weight: .bold))
+                }
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 9)
+                .frame(height: 26)
+                .background(Capsule(style: .continuous).fill(Theme.chip))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .disabled(model.isRipping)
+            .helpTip("抓取倍速")
+
+            Button {
+                if model.isRipping {
+                    model.cancelRip()
+                } else {
+                    model.startRip()
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Icon(model.isRipping ? "stop.fill" : "arrow.down.to.line")
+                        .font(.system(size: 10, weight: .bold))
+                    Text(model.isRipping ? "取消" : "开始抓取")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 30)
+                .background(Capsule(style: .continuous).fill(model.isRipping ? Color.secondary : Theme.accent))
+                .opacity(model.isRipping || canRip ? 1 : 0.4)
+            }
+            .buttonStyle(.plain)
+            .disabled(!model.isRipping && !canRip)
+            .keyboardShortcut(.return, modifiers: [.command])
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .cardStyle(radius: 14)
-    }
-
-    private func speedChip(_ preset: SpeedPreset) -> some View {
-        let selected = model.speedMultiple == preset.multiple
-        return Button {
-            model.speedMultiple = preset.multiple
-        } label: {
-            Text(preset.label)
-                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                .foregroundColor(selected ? Color.white : Color.secondary)
-                .frame(minWidth: 26)
-                .padding(.horizontal, 7)
-                .frame(height: 23)
-                .background(
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .fill(selected ? Theme.accent : Theme.chip)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .strokeBorder(selected ? Color.clear : Theme.stroke, lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .disabled(model.isRipping)
-        .helpTip(preset.multiple == 0 ? "不限制速度" : "约 \(preset.multiple * 176) KB/s")
+        .frame(height: 64)
+        .background(VisualEffectBackground(material: .headerView))
+        .overlay(
+            VStack(spacing: 0) {
+                Rectangle().fill(Theme.divider).frame(height: 1)
+                Spacer(minLength: 0)
+            }
+        )
     }
 
     private var statusLine: String {
@@ -465,13 +494,13 @@ private struct RipFooter: View {
             return model.statusText.isEmpty ? "正在抓取…" : model.statusText
         }
         if model.isDemo {
-            return "演示模式 · 输出为模拟音频，用于体验倍速与抓取流程"
+            return "演示模式 · 模拟音频"
         }
         if model.disc == nil {
             return "等待光盘…"
         }
         let selected = model.selectedTracks.count
         let total = model.disc?.tracks.count ?? 0
-        return "已选 \(selected)/\(total) 首 · \(model.speedDescription) · 输出 \(model.format.shortTitle)"
+        return "已选 \(selected)/\(total) 首 · \(model.format.shortTitle) · \(model.engine.detail)"
     }
 }

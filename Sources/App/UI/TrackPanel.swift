@@ -31,15 +31,11 @@ struct TrackPanel: View {
                                      locked: model.isRipping,
                                      onToggle: { model.toggleTrack(track.number) },
                                      onTitle: { model.setTitle($0, for: track.number) })
-                            if track.id != tracks.last?.id {
-                                Divider().overlay(Rectangle().fill(Theme.divider.opacity(0.7)))
-                            }
                         }
                     }
                 }
             }
         }
-        .cardStyle(radius: 12, solid: true)
     }
 
     private var header: some View {
@@ -47,7 +43,7 @@ struct TrackPanel: View {
             Toggle("", isOn: Binding(
                 get: { model.allAudioTracksSelected() },
                 set: { model.setAllTracks(selected: $0) }))
-                .toggleStyle(.checkbox)
+                .toggleStyle(RedCheckboxStyle())
                 .labelsHidden()
                 .frame(width: 26)
 
@@ -60,11 +56,10 @@ struct TrackPanel: View {
             Text("状态")
                 .frame(width: 46, alignment: .center)
         }
-        .font(.system(size: 10, weight: .medium))
+        .font(.system(size: 10.5, weight: .medium))
         .foregroundColor(.secondary)
         .padding(.trailing, 8)
-        .frame(height: 30)
-        .background(Theme.chip.opacity(0.32))
+        .frame(height: 28)
     }
 }
 
@@ -85,18 +80,18 @@ private struct TrackRow: View {
     var body: some View {
         HStack(spacing: 0) {
             Toggle("", isOn: Binding(get: { selected }, set: { _ in onToggle() }))
-                .toggleStyle(.checkbox)
+                .toggleStyle(RedCheckboxStyle())
                 .labelsHidden()
-                .frame(width: 26)
+                .frame(width: 24)
 
             Text(String(format: "%02d", track.number))
-                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .foregroundColor(Theme.tertiaryText)
                 .frame(width: 30, alignment: .leading)
 
             TextField("曲目名称", text: Binding(get: { track.title }, set: onTitle))
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .font(.system(size: 12.5))
                 .foregroundColor(selected ? Color.primary : Color.secondary)
                 .disabled(locked)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,25 +106,25 @@ private struct TrackRow: View {
                 .helpTip(statusHelp)
         }
         .padding(.trailing, 8)
-        .frame(height: 34)
+        .frame(height: 36)
         .background(background)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
     }
 
     private var background: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                if hovering && !locked {
-                    Rectangle().fill(Theme.chip.opacity(0.28))
-                }
-                if progress > 0 {
-                    Rectangle()
-                        .fill(Theme.accent.opacity(0.11))
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(hovering ? Theme.rowHover : Color.clear)
+            if progress > 0 {
+                GeometryReader { geometry in
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Theme.accent.opacity(0.10))
                         .frame(width: geometry.size.width * min(1, max(0, progress)))
                 }
             }
         }
+        .padding(.horizontal, 1)
     }
 
     private var statusHelp: String {

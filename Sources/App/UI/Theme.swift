@@ -4,8 +4,8 @@ import AppKit
 // MARK: - 设计变量
 
 enum Theme {
-    static let accent  = Color(red: 0.18, green: 0.43, blue: 0.93)
-    static let accent2 = Color(red: 0.12, green: 0.31, blue: 0.72)
+    static let accent  = Color(red: 0.980, green: 0.176, blue: 0.282)
+    static let accent2 = Color(red: 0.760, green: 0.075, blue: 0.180)
     static let mint    = Color(red: 0.18, green: 0.61, blue: 0.52)
     static let warn    = Color(red: 0.92, green: 0.55, blue: 0.13)
     static let danger  = Color(red: 0.86, green: 0.24, blue: 0.27)
@@ -55,6 +55,15 @@ enum Theme {
 
     static var tertiaryText: Color {
         dynamic(light: NSColor.tertiaryLabelColor, dark: NSColor.tertiaryLabelColor)
+    }
+
+    static var rowHover: Color {
+        dynamic(light: NSColor.black.withAlphaComponent(0.045),
+                dark: NSColor.white.withAlphaComponent(0.055))
+    }
+
+    static var rowSelected: Color {
+        accent.opacity(0.10)
     }
 
     static var background: LinearGradient {
@@ -208,5 +217,91 @@ struct RoundedProgressBar: View {
         }
         .frame(height: height)
         .animation(animated ? .easeOut(duration: 0.25) : nil)
+    }
+}
+
+
+// MARK: - Apple Music 风格组件
+
+struct VisualEffectBackground: NSViewRepresentable {
+    var material: NSVisualEffectView.Material = .sidebar
+    var blending: NSVisualEffectView.BlendingMode = .behindWindow
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blending
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.material = material
+        view.blendingMode = blending
+    }
+}
+
+struct ArtworkView: View {
+    var image: NSImage?
+    var size: CGFloat
+    var corner: CGFloat = 10
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                LinearGradient(colors: [Theme.graphite, Theme.accent2],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                    .frame(width: size * 0.62, height: size * 0.62)
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                    .frame(width: size * 0.44, height: size * 0.44)
+                Circle()
+                    .fill(Color.white.opacity(0.10))
+                    .frame(width: size * 0.16, height: size * 0.16)
+                Icon("opticaldisc")
+                    .font(.system(size: size * 0.20, weight: .light))
+                    .foregroundColor(Color.white.opacity(0.55))
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8)
+        )
+        .shadow(color: Color.black.opacity(0.28), radius: size * 0.06, x: 0, y: size * 0.03)
+    }
+}
+
+
+struct RedCheckboxStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(configuration.isOn ? Theme.accent : Color.clear)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(configuration.isOn ? Color.clear : Theme.stroke, lineWidth: 1)
+                    )
+                    .overlay(
+                        Icon("checkmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(.white)
+                            .opacity(configuration.isOn ? 1 : 0)
+                    )
+                    .frame(width: 14, height: 14)
+                configuration.label
+            }
+        }
+        .buttonStyle(.plain)
     }
 }
