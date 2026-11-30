@@ -104,6 +104,9 @@ enum Encoder {
         if format == .aac {
             arguments += ["-b", String(audio.aacBitrate * 1000)]
         }
+        if format == .flac {
+            arguments += ["-q", String(audio.flacCompression.rawValue)]
+        }
         arguments += [input.path, output.path]
 
         let result = Shell.run("/usr/bin/afconvert", arguments, timeout: 900)

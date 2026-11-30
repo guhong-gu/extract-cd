@@ -81,6 +81,7 @@ typedef NS_ENUM(NSInteger, CDRipLogLevel) {
 @property (nonatomic) CDBitDepth bitDepth;
 @property (nonatomic) CDChannels channels;
 @property (nonatomic) NSInteger aacBitrate;
+@property (nonatomic) NSInteger flacQuality;
 @property (nonatomic) BOOL normalize;
 @property (nonatomic) BOOL keepRawWAV;
 @property (nonatomic) CDQualityMode qualityMode;

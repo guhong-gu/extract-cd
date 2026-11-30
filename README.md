@@ -18,12 +18,12 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.6.1-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.6.1-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.6.2-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.6.2-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
-因此 Intel 可以一直下探到 10.11；1.6.1 起两版的抓轨参数、标签、元数据编辑器与目录整理功能对齐（界面实现不同）。
+因此 Intel 可以一直下探到 10.11；1.6.2 起两版的抓轨参数、标签、元数据编辑器与目录整理功能对齐（界面实现不同）。
 
 ## 功能
 
@@ -73,8 +73,8 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.6.1-arm64.dmg` |
-| Intel | `ExtractCD-1.6.1-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `ExtractCD-1.6.2-arm64.dmg` |
+| Intel | `ExtractCD-1.6.2-x86_64.dmg` |
 
 打开 DMG，把 `Extract CD.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
 窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。
@@ -114,7 +114,7 @@ Intel / AppKit 版（macOS 10.11+）：
 | 读取偏移校正（Read Offset） | ✅ 直读模式支持手动填写采样偏移（正/负均可） |
 | 文件名模板 | ✅ `%n` 曲号、`%N` 序号、`%t` 标题、`%a` 艺术家、`%A` 专辑 |
 | 采样率 / 位深 / 声道 | ✅ 44.1/48/96 kHz、16/24 bit、单声道/立体声 |
-| 标签写入 | ✅ FLAC Vorbis Comment + 封面（AIFF/WAV/ALAC/AAC 暂只写 CUE/日志） |
+| 标签写入 | ✅ FLAC Vorbis Comment、AIFF/WAV ID3v2.3 + 封面；ALAC/AAC 暂只写 CUE/日志 |
 | 质量校验 | ✅ Secure 二次读取 SHA1 对比 + CRC32；❌ C2 / AccurateRip |
 | 目录结构 | ✅ 按艺术家/专辑建目录，跳过/覆盖/自动编号 |
 | AccurateRip 校验 | ⏳ 暂未实现（需要与 AccurateRip 数据库达成授权/协议） |

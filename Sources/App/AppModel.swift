@@ -77,7 +77,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.6.1"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.6.2"
     }
 
     init() {
@@ -115,6 +115,10 @@ final class AppModel: ObservableObject {
         if let value = BitDepthOption(rawValue: defaults.integer(forKey: "bitDepth")) { audio.bitDepth = value }
         if let value = ChannelOption(rawValue: defaults.integer(forKey: "channels")) { audio.channels = value }
         if defaults.object(forKey: "aacBitrate") != nil { audio.aacBitrate = defaults.integer(forKey: "aacBitrate") }
+        if defaults.object(forKey: "flacCompression") != nil,
+           let value = FLACCompression(rawValue: defaults.integer(forKey: "flacCompression")) {
+            audio.flacCompression = value
+        }
         audio.normalize = defaults.bool(forKey: "normalize")
         audio.keepRawWAV = defaults.bool(forKey: "keepRawWAV")
         if let raw = defaults.string(forKey: "qualityMode"), let value = RipQualityMode(rawValue: raw) { qualityMode = value }
@@ -612,6 +616,7 @@ final class AppModel: ObservableObject {
         defaults.set(audio.bitDepth.rawValue, forKey: "bitDepth")
         defaults.set(audio.channels.rawValue, forKey: "channels")
         defaults.set(audio.aacBitrate, forKey: "aacBitrate")
+        defaults.set(audio.flacCompression.rawValue, forKey: "flacCompression")
         defaults.set(audio.normalize, forKey: "normalize")
         defaults.set(audio.keepRawWAV, forKey: "keepRawWAV")
         defaults.set(qualityMode.rawValue, forKey: "qualityMode")

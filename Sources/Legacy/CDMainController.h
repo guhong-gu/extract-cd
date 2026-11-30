@@ -20,6 +20,7 @@
 @property (nonatomic) CDBitDepth bitDepth;
 @property (nonatomic) CDChannels channels;
 @property (nonatomic) NSInteger aacBitrate;
+@property (nonatomic) NSInteger flacQuality;
 @property (nonatomic) BOOL normalizeAudio;
 @property (nonatomic) BOOL keepRawWAV;
 @property (nonatomic) CDQualityMode qualityMode;
@@ -34,6 +35,7 @@
 @property (nonatomic, strong) NSPopUpButton *layoutPopup;
 @property (nonatomic, strong) NSPopUpButton *policyPopup;
 @property (nonatomic, strong) NSTextField *aacField;
+@property (nonatomic, strong) NSPopUpButton *flacQualityPopup;
 @property (nonatomic, strong) NSButton *normalizeCheck;
 @property (nonatomic, strong) NSButton *keepRawCheck;
 @property (nonatomic, strong) NSButton *writeTagsCheck;

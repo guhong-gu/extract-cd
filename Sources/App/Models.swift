@@ -306,6 +306,20 @@ enum OutputLayout: String, CaseIterable, Identifiable {
     }
 }
 
+enum FLACCompression: Int, CaseIterable, Identifiable {
+    case fast = 0, standard = 64, best = 127
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .fast: return "快速（0）"
+        case .standard: return "标准（64）"
+        case .best: return "最高（127）"
+        }
+    }
+}
+
 enum ExistingFilePolicy: String, CaseIterable, Identifiable {
     case skip, overwrite, uniquify
 
@@ -325,6 +339,7 @@ struct AudioSettings: Equatable {
     var bitDepth: BitDepthOption = .d16
     var channels: ChannelOption = .source
     var aacBitrate: Int = 256
+    var flacCompression: FLACCompression = .standard
     var normalize: Bool = false
     var keepRawWAV: Bool = false
 }

@@ -71,6 +71,7 @@
     _bitDepth = [defaults objectForKey:@"legacyBitDepth"] ? (CDBitDepth)[defaults integerForKey:@"legacyBitDepth"] : CDBitDepth16;
     _channels = (CDChannels)[defaults integerForKey:@"legacyChannels"];
     _aacBitrate = [defaults objectForKey:@"legacyAACBitrate"] ? [defaults integerForKey:@"legacyAACBitrate"] : 256;
+    _flacQuality = [defaults objectForKey:@"legacyFLACQuality"] ? [defaults integerForKey:@"legacyFLACQuality"] : 64;
     _normalizeAudio = [defaults boolForKey:@"legacyNormalize"];
     _keepRawWAV = [defaults boolForKey:@"legacyKeepRawWAV"];
     _qualityMode = [defaults objectForKey:@"legacyQualityMode"] ? (CDQualityMode)[defaults integerForKey:@"legacyQualityMode"] : CDQualityModeSecure;
@@ -679,6 +680,7 @@
     if (self.bitDepthPopup) self.bitDepth = (self.bitDepthPopup.indexOfSelectedItem == 0) ? CDBitDepth16 : CDBitDepth24;
     if (self.channelsPopup) self.channels = (CDChannels)self.channelsPopup.indexOfSelectedItem;
     if (self.aacField) self.aacBitrate = MAX(64, self.aacField.integerValue);
+    if (self.flacQualityPopup) self.flacQuality = self.flacQualityPopup.selectedTag;
     if (self.qualityPopup) self.qualityMode = self.qualityPopup.indexOfSelectedItem == 0 ? CDQualityModeSecure : CDQualityModeBurst;
     if (self.layoutPopup) self.outputLayout = (CDOutputLayout)self.layoutPopup.indexOfSelectedItem;
     if (self.policyPopup) self.existingPolicy = (CDExistingPolicy)self.policyPopup.indexOfSelectedItem;
@@ -701,6 +703,7 @@
     [defaults setInteger:self.bitDepth forKey:@"legacyBitDepth"];
     [defaults setInteger:self.channels forKey:@"legacyChannels"];
     [defaults setInteger:self.aacBitrate forKey:@"legacyAACBitrate"];
+    [defaults setInteger:self.flacQuality forKey:@"legacyFLACQuality"];
     [defaults setInteger:self.qualityMode forKey:@"legacyQualityMode"];
     [defaults setInteger:self.outputLayout forKey:@"legacyOutputLayout"];
     [defaults setInteger:self.existingPolicy forKey:@"legacyExistingPolicy"];
@@ -865,6 +868,14 @@
     self.aacField.delegate = self;
     [content addSubview:self.aacField];
     [content addSubview:[self label:@"kbps" frame:NSMakeRect(left + 152, y + 4, 40, 16) size:10 color:[NSColor tertiaryLabelColor]]];
+
+    [content addSubview:[self label:@"FLAC 压缩" frame:NSMakeRect(right, 426 + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
+    self.flacQualityPopup = [self popupAt:NSMakeRect(right + 76, 426, 100, 24)
+                                   items:@[@"快速", @"标准", @"最高"]
+                                    tags:@[@0, @64, @127]
+                                  action:@selector(settingsChanged:)];
+    [self.flacQualityPopup selectItemWithTag:self.flacQuality];
+    [content addSubview:self.flacQualityPopup];
 
     y -= 40;
     [content addSubview:[self label:@"质量模式" frame:NSMakeRect(left, y + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
@@ -1136,6 +1147,7 @@
     request.bitDepth = self.bitDepth;
     request.channels = self.channels;
     request.aacBitrate = self.aacBitrate;
+    request.flacQuality = self.flacQuality;
     request.normalize = self.normalizeAudio;
     request.keepRawWAV = self.keepRawWAV;
     request.qualityMode = self.qualityMode;

@@ -235,6 +235,17 @@ struct SettingsView: View {
                 .labelsHidden()
                 .frame(width: 210)
             }
+            if model.format == .flac {
+                settingRow("压缩等级") {
+                    Picker("", selection: $model.audio.flacCompression) {
+                        ForEach(FLACCompression.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                }
+            }
             if model.format == .aac {
                 settingRow("AAC 码率") {
                     Picker("", selection: $model.audio.aacBitrate) {

@@ -2,6 +2,7 @@
 #import <ImageIO/ImageIO.h>
 
 static BOOL CDFLACWriteTags(NSString *path, NSDictionary<NSString *, NSString *> *fields, NSData *cover);
+static BOOL CDID3WriteTags(NSString *path, NSDictionary<NSString *, NSString *> *fields, NSData *cover);
 #import <AudioToolbox/AudioToolbox.h>
 #import <CommonCrypto/CommonDigest.h>
 #include <unistd.h>
@@ -167,6 +168,10 @@ static BOOL CDFLACWriteTags(NSString *path, NSDictionary<NSString *, NSString *>
     if (self.request.format == CDRipFormatAAC) {
         NSInteger bitrate = self.request.aacBitrate > 0 ? self.request.aacBitrate : 256;
         [arguments addObjectsFromArray:@[@"-b", [NSString stringWithFormat:@"%ld000", (long)bitrate]]];
+    }
+    if (self.request.format == CDRipFormatFLAC) {
+        NSInteger quality = self.request.flacQuality > 0 ? self.request.flacQuality : 64;
+        [arguments addObjectsFromArray:@[@"-q", [NSString stringWithFormat:@"%ld", (long)quality]]];
     }
     return arguments;
 }
@@ -928,8 +933,10 @@ static BOOL CDFLACWriteTags(NSString *path, NSDictionary<NSString *, NSString *>
 
 - (void)writeTagsForTrack:(CDTrack *)track url:(NSURL *)url {
     if (!self.request.writeTags) return;
-    if (self.request.format != CDRipFormatFLAC) {
-        [self log:[NSString stringWithFormat:@"标签写入目前支持 FLAC；%@ 已跳过", [CDRipper formatTitle:self.request.format]]
+    if (self.request.format != CDRipFormatFLAC &&
+        self.request.format != CDRipFormatAIFF &&
+        self.request.format != CDRipFormatWAV) {
+        [self log:[NSString stringWithFormat:@"标签写入目前支持 FLAC / AIFF / WAV；%@ 已跳过", [CDRipper formatTitle:self.request.format]]
              level:CDRipLogInfo];
         return;
     }
@@ -955,12 +962,17 @@ static BOOL CDFLACWriteTags(NSString *path, NSDictionary<NSString *, NSString *>
     put(@"BARCODE", metadata.upc);
     put(@"DISCNUMBER", metadata.discNumber);
     put(@"LYRICS", metadata.lyrics);
-    BOOL ok = CDFLACWriteTags(url.path, fields, self.request.embedCover ? self.request.coverData : nil);
+    NSData *cover = self.request.embedCover ? self.request.coverData : nil;
+    BOOL ok = self.request.format == CDRipFormatFLAC
+        ? CDFLACWriteTags(url.path, fields, cover)
+        : CDID3WriteTags(url.path, fields, cover);
     if (ok) {
-        [self log:[NSString stringWithFormat:@"已写入 FLAC 标签%@", (self.request.embedCover && self.request.coverData.length) ? @"与封面" : @""]
+        [self log:[NSString stringWithFormat:@"已写入 %@ 标签%@",
+                   self.request.format == CDRipFormatFLAC ? @"FLAC" : (self.request.format == CDRipFormatAIFF ? @"AIFF" : @"WAV"),
+                   cover.length ? @"与封面" : @""]
              level:CDRipLogInfo];
     } else {
-        [self log:@"写入 FLAC 标签失败" level:CDRipLogWarning];
+        [self log:@"写入标签失败" level:CDRipLogWarning];
     }
 }
 
@@ -1330,5 +1342,199 @@ static BOOL CDFLACWriteTags(NSString *path, NSDictionary<NSString *, NSString *>
         [output appendData:payload];
     }
     [output appendData:audio];
+    return [output writeToFile:path atomically:YES];
+}
+
+
+#pragma mark - ID3 标签（AIFF / WAV）
+
+static void CDID3AppendBE32(NSMutableData *data, uint32_t value) {
+    uint8_t bytes[4] = { (uint8_t)(value >> 24), (uint8_t)(value >> 16), (uint8_t)(value >> 8), (uint8_t)value };
+    [data appendBytes:bytes length:4];
+}
+
+static NSData *CDID3UTF16(NSString *text) {
+    NSMutableData *data = [NSMutableData dataWithBytes:"\x01\xff\xfe" length:3];
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar c = [text characterAtIndex:i];
+        uint8_t bytes[2] = { (uint8_t)(c & 0xFF), (uint8_t)(c >> 8) };
+        [data appendBytes:bytes length:2];
+    }
+    return data;
+}
+
+static NSData *CDID3TextFrame(NSString *identifier, NSString *value) {
+    if (!value.length) return [NSData data];
+    NSMutableData *frame = [NSMutableData dataWithData:[identifier dataUsingEncoding:NSASCIIStringEncoding]];
+    NSData *body = CDID3UTF16(value);
+    CDID3AppendBE32(frame, (uint32_t)body.length);
+    uint8_t flags[2] = {0, 0};
+    [frame appendBytes:flags length:2];
+    [frame appendData:body];
+    return frame;
+}
+
+static NSData *CDID3UserFrame(NSString *description, NSString *value) {
+    if (!value.length) return [NSData data];
+    NSMutableData *body = [NSMutableData dataWithBytes:"\x01\xff\xfe" length:3];
+    NSData *desc = CDID3UTF16(description);
+    [body appendData:[desc subdataWithRange:NSMakeRange(3, desc.length - 3)]];
+    uint8_t zero[2] = {0, 0};
+    [body appendBytes:zero length:2];
+    for (NSUInteger i = 0; i < value.length; i++) {
+        unichar c = [value characterAtIndex:i];
+        uint8_t bytes[2] = { (uint8_t)(c & 0xFF), (uint8_t)(c >> 8) };
+        [body appendBytes:bytes length:2];
+    }
+    NSMutableData *frame = [NSMutableData dataWithData:[@"TXXX" dataUsingEncoding:NSASCIIStringEncoding]];
+    CDID3AppendBE32(frame, (uint32_t)body.length);
+    uint8_t flags[2] = {0, 0};
+    [frame appendBytes:flags length:2];
+    [frame appendData:body];
+    return frame;
+}
+
+static NSData *CDID3BuildTag(NSDictionary<NSString *, NSString *> *fields, NSData *cover) {
+    NSMutableData *frames = [NSMutableData data];
+    void (^text)(NSString *, NSString *) = ^(NSString *identifier, NSString *value) {
+        [frames appendData:CDID3TextFrame(identifier, value)];
+    };
+    text(@"TIT2", fields[@"TITLE"]);
+    text(@"TPE1", fields[@"ARTIST"]);
+    text(@"TALB", fields[@"ALBUM"]);
+    text(@"TPE2", fields[@"ALBUMARTIST"]);
+    if (fields[@"TRACKNUMBER"].length) {
+        NSString *track = fields[@"TRACKNUMBER"];
+        if (fields[@"TRACKTOTAL"].length) track = [NSString stringWithFormat:@"%@/%@", track, fields[@"TRACKTOTAL"]];
+        text(@"TRCK", track);
+    }
+    text(@"TPOS", fields[@"DISCNUMBER"]);
+    text(@"TYER", fields[@"DATE"]);
+    text(@"TCON", fields[@"GENRE"]);
+    text(@"TCOM", fields[@"COMPOSER"]);
+    text(@"TPE3", fields[@"CONDUCTOR"]);
+    text(@"TPUB", fields[@"LABEL"]);
+    text(@"TCOP", fields[@"COPYRIGHT"]);
+    text(@"TSRC", fields[@"ISRC"]);
+    [frames appendData:CDID3UserFrame(@"UPC", fields[@"BARCODE"])];
+    [frames appendData:CDID3UserFrame(@"PERFORMER", fields[@"PERFORMER"])];
+
+    if (fields[@"LYRICS"].length) {
+        NSMutableData *body = [NSMutableData dataWithBytes:"\x01eng" length:4];
+        uint8_t empty[2] = {0xFF, 0xFE};
+        [body appendBytes:empty length:2];
+        uint8_t zero[2] = {0, 0};
+        [body appendBytes:zero length:2];
+        for (NSUInteger i = 0; i < [fields[@"LYRICS"] length]; i++) {
+            unichar c = [fields[@"LYRICS"] characterAtIndex:i];
+            uint8_t bytes[2] = { (uint8_t)(c & 0xFF), (uint8_t)(c >> 8) };
+            [body appendBytes:bytes length:2];
+        }
+        NSMutableData *frame = [NSMutableData dataWithData:[@"USLT" dataUsingEncoding:NSASCIIStringEncoding]];
+        CDID3AppendBE32(frame, (uint32_t)body.length);
+        uint8_t flags[2] = {0, 0};
+        [frame appendBytes:flags length:2];
+        [frame appendData:body];
+        [frames appendData:frame];
+    }
+
+    if (cover.length) {
+        NSMutableData *body = [NSMutableData dataWithBytes:"\x00" length:1];
+        BOOL png = cover.length > 4 && ((const uint8_t *)cover.bytes)[0] == 0x89;
+        NSString *mime = png ? @"image/png" : @"image/jpeg";
+        [body appendData:[mime dataUsingEncoding:NSASCIIStringEncoding]];
+        uint8_t zero = 0;
+        [body appendBytes:&zero length:1];
+        uint8_t type = 3;
+        [body appendBytes:&type length:1];
+        [body appendBytes:&zero length:1];
+        [body appendData:cover];
+        NSMutableData *frame = [NSMutableData dataWithData:[@"APIC" dataUsingEncoding:NSASCIIStringEncoding]];
+        CDID3AppendBE32(frame, (uint32_t)body.length);
+        uint8_t flags[2] = {0, 0};
+        [frame appendBytes:flags length:2];
+        [frame appendData:body];
+        [frames appendData:frame];
+    }
+
+    if (!frames.length) return [NSData data];
+    NSMutableData *tag = [NSMutableData dataWithBytes:"ID3\x03\x00\x00" length:6];
+    NSUInteger size = frames.length;
+    uint8_t sync[4] = { (uint8_t)((size >> 21) & 0x7F), (uint8_t)((size >> 14) & 0x7F),
+                        (uint8_t)((size >> 7) & 0x7F), (uint8_t)(size & 0x7F) };
+    [tag appendBytes:sync length:4];
+    [tag appendData:frames];
+    return tag;
+}
+
+static BOOL CDID3WriteTags(NSString *path, NSDictionary<NSString *, NSString *> *fields, NSData *cover) {
+    NSData *source = [NSData dataWithContentsOfFile:path];
+    if (source.length < 12) return NO;
+    BOOL little = [[source subdataWithRange:NSMakeRange(0, 4)] isEqualToData:[@"RIFF" dataUsingEncoding:NSASCIIStringEncoding]];
+    BOOL aiff = [[source subdataWithRange:NSMakeRange(0, 4)] isEqualToData:[@"FORM" dataUsingEncoding:NSASCIIStringEncoding]];
+    if (!little && !aiff) return NO;
+
+    NSData *tag = CDID3BuildTag(fields, cover);
+    if (!tag.length) return NO;
+
+    NSMutableArray *chunks = [NSMutableArray array];
+    NSUInteger offset = 12;
+    const uint8_t *bytes = source.bytes;
+    while (offset + 8 <= source.length) {
+        NSString *identifier = [[NSString alloc] initWithData:[source subdataWithRange:NSMakeRange(offset, 4)]
+                                                     encoding:NSASCIIStringEncoding];
+        uint32_t size = little
+            ? (uint32_t)(bytes[offset + 4] | (bytes[offset + 5] << 8) | (bytes[offset + 6] << 16) | ((uint32_t)bytes[offset + 7] << 24))
+            : (uint32_t)((bytes[offset + 4] << 24) | (bytes[offset + 5] << 16) | (bytes[offset + 6] << 8) | bytes[offset + 7]);
+        if (offset + 8 + size > source.length) return NO;
+        if (![identifier isEqualToString:@"id3 "] && ![identifier isEqualToString:@"ID3 "]) {
+            [chunks addObject:@[identifier, [source subdataWithRange:NSMakeRange(offset + 8, size)]]];
+        }
+        offset += 8 + size + (size % 2);
+    }
+
+    NSMutableData *output = [NSMutableData data];
+    [output appendData:[source subdataWithRange:NSMakeRange(0, 8)]];
+    [output appendData:[source subdataWithRange:NSMakeRange(8, 4)]];
+    for (NSArray *chunk in chunks) {
+        [output appendData:[chunk[0] dataUsingEncoding:NSASCIIStringEncoding]];
+        NSUInteger size = [chunk[1] length];
+        uint8_t sizeBytes[4];
+        if (little) {
+            sizeBytes[0] = (uint8_t)(size & 0xFF); sizeBytes[1] = (uint8_t)((size >> 8) & 0xFF);
+            sizeBytes[2] = (uint8_t)((size >> 16) & 0xFF); sizeBytes[3] = (uint8_t)((size >> 24) & 0xFF);
+        } else {
+            sizeBytes[0] = (uint8_t)((size >> 24) & 0xFF); sizeBytes[1] = (uint8_t)((size >> 16) & 0xFF);
+            sizeBytes[2] = (uint8_t)((size >> 8) & 0xFF); sizeBytes[3] = (uint8_t)(size & 0xFF);
+        }
+        [output appendBytes:sizeBytes length:4];
+        [output appendData:chunk[1]];
+        if (size % 2) { uint8_t zero = 0; [output appendBytes:&zero length:1]; }
+    }
+    NSString *chunkID = little ? @"id3 " : @"ID3 ";
+    [output appendData:[chunkID dataUsingEncoding:NSASCIIStringEncoding]];
+    NSUInteger tagSize = tag.length;
+    uint8_t sizeBytes[4];
+    if (little) {
+        sizeBytes[0] = (uint8_t)(tagSize & 0xFF); sizeBytes[1] = (uint8_t)((tagSize >> 8) & 0xFF);
+        sizeBytes[2] = (uint8_t)((tagSize >> 16) & 0xFF); sizeBytes[3] = (uint8_t)((tagSize >> 24) & 0xFF);
+    } else {
+        sizeBytes[0] = (uint8_t)((tagSize >> 24) & 0xFF); sizeBytes[1] = (uint8_t)((tagSize >> 16) & 0xFF);
+        sizeBytes[2] = (uint8_t)((tagSize >> 8) & 0xFF); sizeBytes[3] = (uint8_t)(tagSize & 0xFF);
+    }
+    [output appendBytes:sizeBytes length:4];
+    [output appendData:tag];
+    if (tagSize % 2) { uint8_t zero = 0; [output appendBytes:&zero length:1]; }
+
+    uint32_t total = (uint32_t)(output.length - 8);
+    uint8_t totalBytes[4];
+    if (little) {
+        totalBytes[0] = (uint8_t)(total & 0xFF); totalBytes[1] = (uint8_t)((total >> 8) & 0xFF);
+        totalBytes[2] = (uint8_t)((total >> 16) & 0xFF); totalBytes[3] = (uint8_t)((total >> 24) & 0xFF);
+    } else {
+        totalBytes[0] = (uint8_t)((total >> 24) & 0xFF); totalBytes[1] = (uint8_t)((total >> 16) & 0xFF);
+        totalBytes[2] = (uint8_t)((total >> 8) & 0xFF); totalBytes[3] = (uint8_t)(total & 0xFF);
+    }
+    [output replaceBytesInRange:NSMakeRange(4, 4) withBytes:totalBytes];
     return [output writeToFile:path atomically:YES];
 }

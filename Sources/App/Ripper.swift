@@ -664,8 +664,8 @@ final class RipRunner {
 
     private func writeTags(for track: Track, url: URL) {
         guard plan.writeTags else { return }
-        guard plan.format == .flac else {
-            emit(.log(.info, "标签写入目前支持 FLAC；\(plan.format.shortTitle) 已跳过标签"))
+        guard plan.format == .flac || plan.format == .aiff || plan.format == .wav else {
+            emit(.log(.info, "标签写入目前支持 FLAC / AIFF / WAV；\(plan.format.shortTitle) 已跳过标签"))
             return
         }
         var fields: [String: String] = [
@@ -689,13 +689,16 @@ final class RipRunner {
         ]
         fields = fields.filter { !$0.value.isEmpty }
 
+        let cover = plan.embedCover ? plan.coverData : nil
         do {
-            try FLACTagger.write(fields: fields,
-                                 cover: plan.embedCover ? plan.coverData : nil,
-                                 to: url)
-            emit(.log(.info, "已写入 FLAC 标签" + (plan.embedCover && plan.coverData != nil ? "与封面" : "")))
+            if plan.format == .flac {
+                try FLACTagger.write(fields: fields, cover: cover, to: url)
+            } else {
+                try ID3Tagger.write(fields: fields, cover: cover, to: url)
+            }
+            emit(.log(.info, "已写入 \(plan.format.shortTitle) 标签" + (cover != nil ? "与封面" : "")))
         } catch {
-            emit(.log(.warning, "写入 FLAC 标签失败：\(error.localizedDescription)"))
+            emit(.log(.warning, "写入 \(plan.format.shortTitle) 标签失败：\(error.localizedDescription)"))
         }
     }
 
