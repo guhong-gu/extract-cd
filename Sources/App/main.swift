@@ -237,7 +237,7 @@ enum SelfTest {
                 let aiff = sourceDirectory.appendingPathComponent(base + ".aiff")
                 do {
                     try DemoData.writeTone(to: wav, seconds: min(3, max(2, track.duration)), baseFrequency: 174 + Double(track.number) * 7)
-                    try Encoder.transcode(source: wav, to: aiff, format: .aiff)
+                    try Encoder.transcode(source: wav, to: aiff, format: .aiff, audio: AudioSettings())
                     try? FileManager.default.removeItem(at: wav)
                 } catch {
                     print("SELFTEST SETUP FAILED: \(error.localizedDescription)")
@@ -270,7 +270,15 @@ enum SelfTest {
                            makeLog: true,
                            isDemo: !volume,
                            fileNamePattern: "%n - %t",
-                           readOffset: 0)
+                           readOffset: 0,
+                           metadata: DiscMetadata(album: "Self Test Album", artist: "CD Ripper"),
+                           audio: AudioSettings(),
+                           qualityMode: .burst,
+                           outputLayout: .flat,
+                           existingPolicy: .uniquify,
+                           writeTags: true,
+                           embedCover: false,
+                           coverData: nil)
 
         let semaphore = DispatchSemaphore(value: 0)
         var exitCode: Int32 = 0
@@ -331,7 +339,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let windowWidth: CGFloat = options.snapshotSettings ? 520 : 1180
-        let windowHeight: CGFloat = options.snapshotSettings ? 592 : 764
+        let windowHeight: CGFloat = options.snapshotSettings ? 672 : 764
         let root: AnyView
         if options.snapshotSettings {
             root = AnyView(SettingsView()

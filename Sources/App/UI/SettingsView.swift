@@ -10,21 +10,26 @@ struct SettingsView: View {
             header
             Rectangle().fill(Theme.divider).frame(height: 1)
 
-            VStack(alignment: .leading, spacing: 12) {
-                updateSection
-                Rectangle().fill(Theme.divider).frame(height: 1)
-                toolsSection
-                Rectangle().fill(Theme.divider).frame(height: 1)
-                ripSection
-                Rectangle().fill(Theme.divider).frame(height: 1)
-                tipsSection
-                Spacer(minLength: 0)
-                Rectangle().fill(Theme.divider).frame(height: 1)
-                aboutSection
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    updateSection
+                    Rectangle().fill(Theme.divider).frame(height: 1)
+                    audioSection
+                    Rectangle().fill(Theme.divider).frame(height: 1)
+                    qualitySection
+                    Rectangle().fill(Theme.divider).frame(height: 1)
+                    ripSection
+                    Rectangle().fill(Theme.divider).frame(height: 1)
+                    toolsSection
+                    Rectangle().fill(Theme.divider).frame(height: 1)
+                    tipsSection
+                    Rectangle().fill(Theme.divider).frame(height: 1)
+                    aboutSection
+                }
+                .padding(18)
             }
-            .padding(18)
         }
-        .frame(width: 500, height: 560)
+        .frame(width: 500, height: 640)
         .background(Theme.windowTop)
     }
 
@@ -198,6 +203,112 @@ struct SettingsView: View {
         formatter.maximum = 9999
         return formatter
     }()
+
+    private var audioSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("音频")
+
+            settingRow("采样率") {
+                Picker("", selection: $model.audio.sampleRate) {
+                    ForEach(SampleRateOption.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 210)
+            }
+            settingRow("位深") {
+                Picker("", selection: $model.audio.bitDepth) {
+                    ForEach(BitDepthOption.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 110)
+            }
+            settingRow("声道") {
+                Picker("", selection: $model.audio.channels) {
+                    ForEach(ChannelOption.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 210)
+            }
+            if model.format == .aac {
+                settingRow("AAC 码率") {
+                    Picker("", selection: $model.audio.aacBitrate) {
+                        ForEach([128, 192, 256, 320], id: \.self) { rate in
+                            Text("\(rate) kbps").tag(rate)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 130)
+                }
+            }
+
+            toggleRow("峰值归一化", $model.audio.normalize)
+            toggleRow("保留原始 WAV", $model.audio.keepRawWAV)
+            toggleRow("写入 FLAC 标签", $model.writeTags)
+            toggleRow("嵌入专辑封面", $model.embedCover)
+        }
+    }
+
+    private var qualitySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("质量与目录")
+            settingRow("质量模式") {
+                Picker("", selection: $model.qualityMode) {
+                    ForEach(RipQualityMode.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 240)
+            }
+            settingRow("目录结构") {
+                Picker("", selection: $model.outputLayout) {
+                    ForEach(OutputLayout.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 240)
+            }
+            settingRow("同名文件") {
+                Picker("", selection: $model.existingPolicy) {
+                    ForEach(ExistingFilePolicy.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 180)
+            }
+        }
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundColor(.secondary)
+    }
+
+    private func settingRow<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+                .frame(width: 64, alignment: .leading)
+            content()
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func toggleRow(_ title: String, _ binding: Binding<Bool>) -> some View {
+        Toggle(title, isOn: binding)
+            .toggleStyle(.checkbox)
+            .font(.system(size: 10.5))
+    }
 
     private var tipsSection: some View {
         VStack(alignment: .leading, spacing: 5) {

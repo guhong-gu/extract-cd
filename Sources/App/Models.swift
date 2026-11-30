@@ -110,15 +110,25 @@ enum OutputFormat: String, CaseIterable, Identifiable {
 
     var isLossless: Bool { self != .aac }
 
-    /// afconvert 参数
-    var afconvertArguments: [String] {
+    var fileType: String {
         switch self {
-        case .flac: return ["-f", "flac", "-d", "flac"]
-        case .alac: return ["-f", "m4af", "-d", "alac"]
-        case .aiff: return ["-f", "AIFF", "-d", "BEI16"]
-        case .wav:  return ["-f", "WAVE", "-d", "LEI16"]
-        case .aac:  return ["-f", "m4af", "-d", "aac", "-b", "256000"]
+        case .flac: return "flac"
+        case .alac, .aac: return "m4af"
+        case .aiff: return "AIFF"
+        case .wav: return "WAVE"
         }
+    }
+
+    func dataFormat(bitDepth: BitDepthOption, sampleRate: SampleRateOption) -> String {
+        let base: String
+        switch self {
+        case .flac: base = "flac"
+        case .alac: base = "alac"
+        case .aac:  base = "aac"
+        case .aiff: base = bitDepth == .d24 ? "BEI24" : "BEI16"
+        case .wav:  base = bitDepth == .d24 ? "LEI24" : "LEI16"
+        }
+        return sampleRate == .source ? base : "\(base)@\(sampleRate.rawValue)"
     }
 }
 
@@ -228,4 +238,113 @@ enum Fmt {
         f.dateFormat = "HH:mm:ss"
         return f.string(from: date)
     }
+}
+
+// MARK: - 抓轨参数
+
+enum SampleRateOption: Int, CaseIterable, Identifiable {
+    case source = 0, r44100 = 44100, r48000 = 48000, r96000 = 96000
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .source: return "跟随源（44.1 kHz）"
+        case .r44100: return "44.1 kHz"
+        case .r48000: return "48 kHz"
+        case .r96000: return "96 kHz"
+        }
+    }
+}
+
+enum BitDepthOption: Int, CaseIterable, Identifiable {
+    case d16 = 16, d24 = 24
+
+    var id: Int { rawValue }
+    var title: String { "\(rawValue) bit" }
+}
+
+enum ChannelOption: Int, CaseIterable, Identifiable {
+    case source = 0, mono = 1, stereo = 2
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .source: return "跟随源（立体声）"
+        case .mono: return "单声道"
+        case .stereo: return "立体声"
+        }
+    }
+}
+
+enum RipQualityMode: String, CaseIterable, Identifiable {
+    case secure, burst
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .secure: return "Secure（二次读取校验）"
+        case .burst: return "Burst（快速单次读取）"
+        }
+    }
+}
+
+enum OutputLayout: String, CaseIterable, Identifiable {
+    case flat, artist, album, artistAlbum
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .flat: return "直接放在输出目录"
+        case .artist: return "按艺术家分文件夹"
+        case .album: return "按专辑分文件夹"
+        case .artistAlbum: return "艺术家 / 专辑"
+        }
+    }
+}
+
+enum ExistingFilePolicy: String, CaseIterable, Identifiable {
+    case skip, overwrite, uniquify
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .skip: return "跳过已存在文件"
+        case .overwrite: return "覆盖同名文件"
+        case .uniquify: return "自动添加 (2)"
+        }
+    }
+}
+
+struct AudioSettings: Equatable {
+    var sampleRate: SampleRateOption = .source
+    var bitDepth: BitDepthOption = .d16
+    var channels: ChannelOption = .source
+    var aacBitrate: Int = 256
+    var normalize: Bool = false
+    var keepRawWAV: Bool = false
+}
+
+struct DiscMetadata: Equatable {
+    var album = ""
+    var artist = ""
+    var albumArtist = ""
+    var year = ""
+    var genre = ""
+    var composer = ""
+    var conductor = ""
+    var performer = ""
+    var label = ""
+    var copyright = ""
+    var isrc = ""
+    var upc = ""
+    var discNumber = ""
+    var lyrics = ""
+
+    var albumArtistOrArtist: String { albumArtist.isEmpty ? artist : albumArtist }
+    var isEmpty: Bool { album.isEmpty && artist.isEmpty && albumArtist.isEmpty }
 }

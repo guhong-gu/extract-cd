@@ -5,21 +5,30 @@ struct TrackArtifact {
     let track: Track
     let url: URL
     let pcmSHA1: String
+    let crc32: UInt32
     let fileBytes: Int64
     let c2Errors: Int
     let retries: Int
+    let verified: Bool?
 }
 
 struct RipReport {
-    let album: String
-    let artist: String
+    let metadata: DiscMetadata
     let driveName: String
     let engineName: String
     let speedLabel: String
     let format: OutputFormat
+    let settings: AudioSettings
+    let qualityMode: RipQualityMode
     let startedAt: Date
     let finishedAt: Date
     let tracks: [TrackArtifact]
+
+    var album: String { metadata.album }
+    var artist: String { metadata.artist }
+    var verifyFailures: Int { tracks.filter { $0.verified == false }.count }
+    var readErrors: Int { tracks.reduce(0) { $0 + $1.c2Errors } }
+    var totalRetries: Int { tracks.reduce(0) { $0 + $1.retries } }
 }
 
 enum EncoderError: LocalizedError {
@@ -65,11 +74,37 @@ enum Encoder {
 
     // MARK: 转码
 
-    static func transcode(source: URL, to output: URL, format: OutputFormat) throws {
+    static func transcode(source: URL, to output: URL, format: OutputFormat, audio: AudioSettings) throws {
         if FileManager.default.fileExists(atPath: output.path) {
             try? FileManager.default.removeItem(at: output)
         }
-        let arguments = format.afconvertArguments + [source.path, output.path]
+
+        var input = source
+        var temporary: URL?
+        defer { if let temporary { try? FileManager.default.removeItem(at: temporary) } }
+
+        /* FLAC/ALAC 的 24bit 由编码器按源位深决定，先转成 24bit WAV 再编码 */
+        if audio.bitDepth == .d24, format == .flac || format == .alac {
+            let temp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("extractcd-24bit-\(UUID().uuidString).wav")
+            let prep = Shell.run("/usr/bin/afconvert",
+                                 ["-f", "WAVE", "-d", "LEI24", source.path, temp.path], timeout: 900)
+            if prep.succeeded {
+                input = temp
+                temporary = temp
+            }
+        }
+
+        var arguments = ["-f", format.fileType,
+                         "-d", format.dataFormat(bitDepth: audio.bitDepth, sampleRate: audio.sampleRate)]
+        if audio.channels != .source {
+            arguments += ["-c", String(audio.channels.rawValue)]
+        }
+        if format == .aac {
+            arguments += ["-b", String(audio.aacBitrate * 1000)]
+        }
+        arguments += [input.path, output.path]
+
         let result = Shell.run("/usr/bin/afconvert", arguments, timeout: 900)
         guard result.succeeded, FileManager.default.fileExists(atPath: output.path) else {
             throw EncoderError.conversionFailed(result.output.isEmpty ? "afconvert 返回 \(result.status)" : result.output)
@@ -204,10 +239,19 @@ enum Encoder {
         lines.append("============================================================")
         lines.append("专辑        : \(report.album)")
         lines.append("艺术家      : \(report.artist.isEmpty ? "未知" : report.artist)")
+        lines.append("专辑艺术家  : \(report.metadata.albumArtist.isEmpty ? "-" : report.metadata.albumArtist)")
+        lines.append("年份        : \(report.metadata.year.isEmpty ? "-" : report.metadata.year)")
+        lines.append("流派        : \(report.metadata.genre.isEmpty ? "-" : report.metadata.genre)")
+        lines.append("厂牌        : \(report.metadata.label.isEmpty ? "-" : report.metadata.label)")
+        lines.append("UPC/EAN     : \(report.metadata.upc.isEmpty ? "-" : report.metadata.upc)")
         lines.append("光驱        : \(report.driveName)")
         lines.append("引擎        : \(report.engineName)")
         lines.append("倍速        : \(report.speedLabel)")
+        lines.append("质量模式    : \(report.qualityMode.title)")
         lines.append("输出格式    : \(report.format.title)")
+        lines.append("采样率      : \(report.settings.sampleRate == .source ? "44.1 kHz" : "\(report.settings.sampleRate.rawValue) Hz")")
+        lines.append("位深        : \(report.settings.bitDepth.title)")
+        lines.append("声道        : \(report.settings.channels.title)")
         lines.append("开始时间    : \(formatter.string(from: report.startedAt))")
         lines.append("结束时间    : \(formatter.string(from: report.finishedAt))")
         lines.append("总时长      : \(Fmt.duration(totalSeconds))")
@@ -217,19 +261,31 @@ enum Encoder {
         lines.append("------------------------------------------------------------")
         for artifact in report.tracks {
             let sha = artifact.pcmSHA1.isEmpty ? "-" : artifact.pcmSHA1
-            lines.append(String(format: " %02d  %@  ·  %@  ·  SHA1 %@  ·  错误 %d  ·  重读 %d",
-                                artifact.track.number,
-                                artifact.track.title,
-                                artifact.track.durationText,
-                                sha,
-                                artifact.c2Errors,
-                                artifact.retries))
+            let verify = artifact.verified == nil ? "-" : (artifact.verified! ? "OK" : "不一致")
+            lines.append(String(format: " %02d  %@  ·  %@", artifact.track.number,
+                                artifact.track.durationText, artifact.url.lastPathComponent))
+            lines.append(String(format: "      SHA1 %@  ·  CRC32 %08X  ·  校验 %@  ·  错误 %d  ·  重读 %d",
+                                sha, artifact.crc32, verify, artifact.c2Errors, artifact.retries))
         }
+        lines.append("")
+        lines.append("质量报告")
+        lines.append("------------------------------------------------------------")
+        lines.append("读取错误合计: \(report.readErrors)")
+        lines.append("重读次数合计: \(report.totalRetries)")
+        if report.qualityMode == .secure {
+            lines.append(report.verifyFailures == 0 ? "二次校验    : 全部一致" : "二次校验    : \(report.verifyFailures) 首不一致")
+        } else {
+            lines.append("二次校验    : 未启用（Burst 模式）")
+        }
+        lines.append("C2 错误     : 驱动未提供 C2 指针，已用重读与二次校验替代")
+        lines.append("AccurateRip : 未启用（需要 AccurateRip 数据库协议）")
         lines.append("")
         lines.append(failures == 0
                      ? "结果        : 全部曲目读取过程中未报告错误"
                      : "结果        : \(failures) 首曲目读取时报告过错误，已做重读")
-        lines.append("说明        : 抓取结果为 44.1kHz / 16bit / 立体声 PCM；SHA1 针对 PCM 数据。")
+        let depth = report.settings.bitDepth.rawValue
+        let rate = report.settings.sampleRate == .source ? 44100 : report.settings.sampleRate.rawValue
+        lines.append("说明        : 抓取结果为 \(rate) Hz / \(depth) bit PCM；SHA1 与 CRC32 针对 PCM 数据。")
         lines.append("============================================================")
         try lines.joined(separator: "\n").appending("\n").write(to: url, atomically: true, encoding: .utf8)
     }

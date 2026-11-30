@@ -1,10 +1,11 @@
 # Extract CD · 原生 macOS Extract CD
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Platform](https://img.shields.io/badge/macOS-10.15%2B-black)
+![Platform](https://img.shields.io/badge/macOS-11%2B%20%2F%2010.11%2B-black)
 
-一个原生 macOS 抓轨小工具：自动识别连接的光驱与音频 CD，列出曲目，按需选择倍速，
-把音轨抓成 AIFF / WAV / FLAC / ALAC / AAC，并可同时生成 CUE 索引与抓轨日志。
+一个原生 macOS 抓轨小工具：自动识别光驱与音频 CD，读取 CD-Text / MusicBrainz 元数据与封面，
+按需选择采样率、位深、声道与倍速，把音轨抓成 AIFF / WAV / FLAC / ALAC / AAC，
+可写入 FLAC 标签、生成 CUE 与带质量报告的抓轨日志。
 
 界面用 SwiftUI，抓取层直接和光驱打交道：读 TOC、读 2352 字节的 CD-DA 扇区、
 设置光驱读取倍速。全程本地运行，不联网、不上传任何数据。
@@ -17,8 +18,8 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.5.0-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.5.0-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.6.0-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.5.0-x86_64.dmg`（1.6 的音频参数/标签/元数据编辑器尚在移植） | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
@@ -35,12 +36,18 @@
 - **可调倍速**：1× / 2× / 4× / 8× / 16× / 24× / 32× / 48× / 最大。
   - 直读模式下通过 ioctl 设置光驱真实转速；若光驱拒绝该命令，自动退回“传输限速”，行为一致。
   - 卷模式下以传输限速实现（约 `倍速 × 176 KB/s`），同样能明显降低读盘噪音与速度。
-- **抓取纠错**：读取失败时自动缩小读取块重试；单扇区仍失败时补静音并在日志中记录。
+- **Secure / Burst 两种质量模式**：Secure 会在编码前二次读取整轨并比较 PCM SHA1；
+  两种模式都有块级重试、补静音、CRC32 与质量报告；C2 / AccurateRip 目前未启用（见限制）。
+- **抓取参数**：采样率（44.1 / 48 / 96 kHz）、位深（16 / 24 bit）、声道（源 / 单声道 / 立体声）、
+  AAC 码率、峰值归一化、保留原始 WAV、读写偏移校正。
 - **多种输出格式**（全部使用 macOS 原生 `afconvert` 编码器，无需安装 ffmpeg）
   AIFF · WAV · FLAC 无损 · ALAC 无损 · AAC 256k
-- **元数据与整理**
-  - 双击/直接编辑专辑、艺术家、每首曲目名；文件名按 `NN - 曲名.ext` 生成。
-  - 可选生成 `.cue` 索引与 `.log` 抓轨日志（引擎、倍速、时长、每首 PCM SHA1、重读次数）。
+- **标签与元数据**
+  - 专辑、专辑艺术家、艺术家、年份、流派、作曲家、指挥、演奏者、厂牌、版权、ISRC、UPC/EAN、
+    碟片编号、歌词；可从 MusicBrainz 一次填入。
+  - FLAC 写入 Vorbis Comment 标签并可嵌入封面；CUE 与日志包含全部字段。
+  - 可选按「艺术家 / 专辑」自动建目录；同名文件可跳过、覆盖或自动编号。
+- **质量报告**：每首 PCM SHA1 / CRC32 / 二次校验结果 / 重读次数，汇总写入 `.log`。
 - **自动更新**：在「设置」里可以开关自动检查更新；发现新版本可一键下载、替换并重启。
   更新只查询 GitHub Releases，不上传任何数据；会按芯片选择对应架构的 DMG。
 - **两套原生界面**：Apple Silicon 用 SwiftUI，Intel 用 Objective-C + AppKit（支持 macOS 10.11+）。
@@ -66,8 +73,8 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.5.0-arm64.dmg` |
-| Intel | `ExtractCD-1.5.0-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `ExtractCD-1.6.0-arm64.dmg` |
+| Intel | `ExtractCD-1.5.0-x86_64.dmg`（功能见 1.5.0 Release） |
 
 打开 DMG，把 `Extract CD.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
 窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。
@@ -75,7 +82,7 @@ Intel / AppKit 版（macOS 10.11+）：
 
 ## 快速开始
 
-1. 打开 `CDRipper.app`（双击，或右键 → 打开）。
+1. 打开 `Extract CD.app`（双击，或右键 → 打开）。
    因为是 ad-hoc 签名，从网络下载的副本首次打开时系统可能提示“无法验证开发者”，
    在 Finder 里右键 → 打开 即可。
 2. 连接光驱，放入音乐 CD，等待左侧出现光盘与曲目列表。
@@ -102,10 +109,14 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | XLD 功能 | 本项目的实现 |
 | --- | --- |
-| MusicBrainz / FreeDB 元数据检索 | ✅ MusicBrainz Disc ID + 查询专辑/艺术家/曲目名 |
-| 封面下载 | ✅ 从 Cover Art Archive 下载 front-500 并保存 `cover.jpg` |
+| MusicBrainz / FreeDB 元数据检索 | ✅ MusicBrainz Disc ID + 专辑/艺术家/年份/流派/厂牌/UPC/逐曲标题 |
+| 封面下载 | ✅ Cover Art Archive front-500，保存 `cover.jpg` 并可嵌入 FLAC |
 | 读取偏移校正（Read Offset） | ✅ 直读模式支持手动填写采样偏移（正/负均可） |
 | 文件名模板 | ✅ `%n` 曲号、`%N` 序号、`%t` 标题、`%a` 艺术家、`%A` 专辑 |
+| 采样率 / 位深 / 声道 | ✅ 44.1/48/96 kHz、16/24 bit、单声道/立体声 |
+| 标签写入 | ✅ FLAC Vorbis Comment + 封面（AIFF/WAV/ALAC/AAC 暂只写 CUE/日志） |
+| 质量校验 | ✅ Secure 二次读取 SHA1 对比 + CRC32；❌ C2 / AccurateRip |
+| 目录结构 | ✅ 按艺术家/专辑建目录，跳过/覆盖/自动编号 |
 | AccurateRip 校验 | ⏳ 暂未实现（需要与 AccurateRip 数据库达成授权/协议） |
 | 预间隙 / HTOA / gap 检测 | ⏳ 暂未实现 |
 | MP3 / Ogg / WavPack / TTA 等编码器 | ⏳ 目前使用系统 `afconvert`：AIFF/WAV/FLAC/ALAC/AAC |

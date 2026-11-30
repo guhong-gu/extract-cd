@@ -7,6 +7,10 @@ struct MusicBrainzMatch {
     let releaseID: String
     let album: String
     let artist: String
+    let year: String
+    let genre: String
+    let label: String
+    let upc: String
     let trackTitles: [Int: String]
 }
 
@@ -30,7 +34,7 @@ enum MusicBrainzError: LocalizedError {
 
 enum MusicBrainz {
 
-    static let userAgent = "ExtractCD/1.5.0 (https://github.com/guhong-gu/extract-cd)"
+    static let userAgent = "ExtractCD/1.6.0 (https://github.com/guhong-gu/extract-cd)"
 
     // MARK: Disc ID
 
@@ -62,7 +66,7 @@ enum MusicBrainz {
     static func lookup(disc: Disc) async throws -> MusicBrainzMatch {
         guard let id = discID(for: disc) else { throw MusicBrainzError.noTOC }
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        guard let url = URL(string: "https://musicbrainz.org/ws/2/discid/\(encoded)?fmt=json&inc=recordings%2Bartist-credits") else {
+        guard let url = URL(string: "https://musicbrainz.org/ws/2/discid/\(encoded)?fmt=json&inc=recordings%2Bartist-credits%2Blabels%2Bgenres") else {
             throw MusicBrainzError.parse
         }
 
@@ -111,10 +115,34 @@ enum MusicBrainz {
             }
         }
 
+        var year = ""
+        if let date = release["date"] as? String, date.count >= 4 {
+            year = String(date.prefix(4))
+        }
+        var genre = ""
+        if let genres = release["genres"] as? [[String: Any]],
+           let name = genres.first?["name"] as? String, !name.isEmpty {
+            genre = name
+        } else if let tags = release["tags"] as? [[String: Any]],
+                  let name = tags.first?["name"] as? String, !name.isEmpty {
+            genre = name
+        }
+        var label = ""
+        if let labels = release["label-info"] as? [[String: Any]],
+           let info = labels.first,
+           let name = (info["label"] as? [String: Any])?["name"] as? String {
+            label = name
+        }
+        let upc = release["barcode"] as? String ?? ""
+
         guard !album.isEmpty else { throw MusicBrainzError.parse }
         return MusicBrainzMatch(releaseID: release["id"] as? String ?? "",
                                 album: album,
                                 artist: artist,
+                                year: year,
+                                genre: genre,
+                                label: label,
+                                upc: upc,
                                 trackTitles: titles)
     }
 

@@ -25,6 +25,10 @@ struct ContentView: View {
                 .environmentObject(model)
                 .environmentObject(updates)
         }
+        .sheet(isPresented: $model.showMetadataEditor) {
+            MetadataEditorView()
+                .environmentObject(model)
+        }
     }
 
     // MARK: - 顶栏
@@ -264,6 +268,12 @@ private struct DiscHeader: View {
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
                     .frame(maxWidth: 260, alignment: .leading)
+                    .disabled(model.isRipping)
+
+                Button("编辑元数据…") { model.showMetadataEditor = true }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(Theme.accent)
                     .disabled(model.isRipping)
 
                 Divider().frame(height: 11)

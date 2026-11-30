@@ -21,6 +21,18 @@ final class AppModel: ObservableObject {
     // MARK: 元数据
     @Published var album: String = ""
     @Published var artist: String = ""
+    @Published var albumArtist: String = ""
+    @Published var year: String = ""
+    @Published var genre: String = ""
+    @Published var composer: String = ""
+    @Published var conductor: String = ""
+    @Published var performer: String = ""
+    @Published var label: String = ""
+    @Published var copyright: String = ""
+    @Published var isrc: String = ""
+    @Published var upc: String = ""
+    @Published var discNumber: String = ""
+    @Published var lyrics: String = ""
 
     // MARK: 设置
     @Published var selectedTracks: Set<Int> = []
@@ -45,8 +57,15 @@ final class AppModel: ObservableObject {
     @Published var metadataStatus: String = ""
     @Published var isLookingUpMetadata = false
     @Published var coverImage: NSImage?
+    @Published var showMetadataEditor = false
     @Published var fileNamePattern: String = "%n - %t"
     @Published var readOffset: Int = 0
+    @Published var audio = AudioSettings() { didSet { persist() } }
+    @Published var qualityMode: RipQualityMode = .secure { didSet { persist() } }
+    @Published var outputLayout: OutputLayout = .artistAlbum { didSet { persist() } }
+    @Published var existingPolicy: ExistingFilePolicy = .uniquify { didSet { persist() } }
+    @Published var writeTags: Bool = true { didSet { persist() } }
+    @Published var embedCover: Bool = true { didSet { persist() } }
     @Published var showLog = false
     @Published var showSettings = false
     @Published var lastOutput: URL?
@@ -58,7 +77,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.5.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.6.0"
     }
 
     init() {
@@ -89,6 +108,20 @@ final class AppModel: ObservableObject {
             fileNamePattern = pattern
         }
         readOffset = defaults.integer(forKey: "readOffset")
+        if defaults.object(forKey: "sampleRate") != nil,
+           let value = SampleRateOption(rawValue: defaults.integer(forKey: "sampleRate")) {
+            audio.sampleRate = value
+        }
+        if let value = BitDepthOption(rawValue: defaults.integer(forKey: "bitDepth")) { audio.bitDepth = value }
+        if let value = ChannelOption(rawValue: defaults.integer(forKey: "channels")) { audio.channels = value }
+        if defaults.object(forKey: "aacBitrate") != nil { audio.aacBitrate = defaults.integer(forKey: "aacBitrate") }
+        audio.normalize = defaults.bool(forKey: "normalize")
+        audio.keepRawWAV = defaults.bool(forKey: "keepRawWAV")
+        if let raw = defaults.string(forKey: "qualityMode"), let value = RipQualityMode(rawValue: raw) { qualityMode = value }
+        if let raw = defaults.string(forKey: "outputLayout"), let value = OutputLayout(rawValue: raw) { outputLayout = value }
+        if let raw = defaults.string(forKey: "existingPolicy"), let value = ExistingFilePolicy(rawValue: raw) { existingPolicy = value }
+        if defaults.object(forKey: "writeTags") != nil { writeTags = defaults.bool(forKey: "writeTags") }
+        if defaults.object(forKey: "embedCover") != nil { embedCover = defaults.bool(forKey: "embedCover") }
 
         appearanceObserver = DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name("AppleInterfaceThemeChangedNotification"),
@@ -156,6 +189,19 @@ final class AppModel: ObservableObject {
                 discIsNonAudio = false
                 album = newDisc.name == "音频 CD" ? "" : newDisc.name
                 artist = ""
+                albumArtist = ""
+                year = ""
+                genre = ""
+                composer = ""
+                conductor = ""
+                performer = ""
+                label = ""
+                copyright = ""
+                isrc = ""
+                upc = ""
+                discNumber = ""
+                lyrics = ""
+                coverImage = nil
                 selectedTracks = Set(newDisc.tracks.filter(\.isAudio).map(\.number))
                 trackStates = [:]
                 trackProgress = [:]
@@ -315,7 +361,15 @@ final class AppModel: ObservableObject {
                            makeLog: makeLog,
                            isDemo: isDemo,
                            fileNamePattern: fileNamePattern,
-                           readOffset: readOffset)
+                           readOffset: readOffset,
+                           metadata: discMetadata,
+                           audio: audio,
+                           qualityMode: qualityMode,
+                           outputLayout: outputLayout,
+                           existingPolicy: existingPolicy,
+                           writeTags: writeTags,
+                           embedCover: embedCover,
+                           coverData: coverJPEGData())
 
         log(.info, "开始抓取 \(tracks.count) 首曲目 · \(format.title) · 倍速 \(SpeedPreset.label(for: speedMultiple))")
         log(.info, "输出目录：\(outputDirectory.path)")
@@ -349,9 +403,16 @@ final class AppModel: ObservableObject {
         statusText = "抓取完成"
         lastOutput = directory
         let total = report.tracks.reduce(Int64(0)) { $0 + $1.fileBytes }
+        let folder = report.tracks.first?.url.deletingLastPathComponent() ?? directory
+        lastOutput = folder
+        var quality = ""
+        if report.qualityMode == .secure {
+            quality = report.verifyFailures == 0 ? "，二次校验全部一致" : "，\(report.verifyFailures) 首校验不一致"
+        }
         banner = Banner(kind: .success,
-                        text: "已完成 \(report.tracks.count) 首曲目（\(Fmt.bytes(total))），保存在 \(directory.lastPathComponent)")
-        log(.success, "全部完成：\(report.tracks.count) 首曲目，\(Fmt.bytes(total))")
+                        text: "已完成 \(report.tracks.count) 首曲目（\(Fmt.bytes(total))）\(quality)，保存在 \(folder.lastPathComponent)")
+        log(.success, "全部完成：\(report.tracks.count) 首曲目，\(Fmt.bytes(total))\(quality)")
+        log(.info, "质量报告已写入抓轨日志")
     }
 
     private func finishCancelled() {
@@ -409,6 +470,11 @@ final class AppModel: ObservableObject {
                 let match = try await MusicBrainz.lookup(disc: disc)
                 album = match.album
                 artist = match.artist
+                albumArtist = match.artist
+                if !match.year.isEmpty { year = match.year }
+                if !match.genre.isEmpty { genre = match.genre }
+                if !match.label.isEmpty { label = match.label }
+                if !match.upc.isEmpty { upc = match.upc }
                 if var updated = self.disc {
                     for index in updated.tracks.indices {
                         if let title = match.trackTitles[updated.tracks[index].number], !title.isEmpty {
@@ -435,6 +501,33 @@ final class AppModel: ObservableObject {
                 log(.warning, "元数据查询失败：\(message)")
             }
             isLookingUpMetadata = false
+        }
+    }
+
+    func applyMetadata(_ metadata: DiscMetadata) {
+        album = metadata.album
+        artist = metadata.artist
+        albumArtist = metadata.albumArtist
+        year = metadata.year
+        genre = metadata.genre
+        composer = metadata.composer
+        conductor = metadata.conductor
+        performer = metadata.performer
+        label = metadata.label
+        copyright = metadata.copyright
+        isrc = metadata.isrc
+        upc = metadata.upc
+        discNumber = metadata.discNumber
+        lyrics = metadata.lyrics
+    }
+
+    func chooseCover() {
+        let panel = NSOpenPanel()
+        panel.allowedFileTypes = ["jpg", "jpeg", "png"]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url, let image = NSImage(contentsOf: url) {
+            coverImage = image
         }
     }
 
@@ -491,6 +584,20 @@ final class AppModel: ObservableObject {
 
     // MARK: - 设置持久化
 
+    var discMetadata: DiscMetadata {
+        DiscMetadata(album: album, artist: artist, albumArtist: albumArtist,
+                     year: year, genre: genre, composer: composer, conductor: conductor,
+                     performer: performer, label: label, copyright: copyright,
+                     isrc: isrc, upc: upc, discNumber: discNumber, lyrics: lyrics)
+    }
+
+    func coverJPEGData() -> Data? {
+        guard let image = coverImage,
+              let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.92])
+    }
+
     func persist() {
         let defaults = UserDefaults.standard
         defaults.set(outputDirectory.path, forKey: "outputDirectory")
@@ -501,6 +608,17 @@ final class AppModel: ObservableObject {
         defaults.set(makeLog, forKey: "makeLog")
         defaults.set(fileNamePattern, forKey: "fileNamePattern")
         defaults.set(readOffset, forKey: "readOffset")
+        defaults.set(audio.sampleRate.rawValue, forKey: "sampleRate")
+        defaults.set(audio.bitDepth.rawValue, forKey: "bitDepth")
+        defaults.set(audio.channels.rawValue, forKey: "channels")
+        defaults.set(audio.aacBitrate, forKey: "aacBitrate")
+        defaults.set(audio.normalize, forKey: "normalize")
+        defaults.set(audio.keepRawWAV, forKey: "keepRawWAV")
+        defaults.set(qualityMode.rawValue, forKey: "qualityMode")
+        defaults.set(outputLayout.rawValue, forKey: "outputLayout")
+        defaults.set(existingPolicy.rawValue, forKey: "existingPolicy")
+        defaults.set(writeTags, forKey: "writeTags")
+        defaults.set(embedCover, forKey: "embedCover")
     }
 
     // MARK: - 派生

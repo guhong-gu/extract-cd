@@ -20,6 +20,14 @@ struct RipPlan {
     var isDemo: Bool
     var fileNamePattern: String
     var readOffset: Int
+    var metadata: DiscMetadata
+    var audio: AudioSettings
+    var qualityMode: RipQualityMode
+    var outputLayout: OutputLayout
+    var existingPolicy: ExistingFilePolicy
+    var writeTags: Bool
+    var embedCover: Bool
+    var coverData: Data?
 }
 
 enum RipError: LocalizedError {
@@ -62,6 +70,7 @@ final class RipRunner {
         startedAt = Date()
         try FileManager.default.createDirectory(at: workDirectory, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: plan.outputDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: albumDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: workDirectory) }
 
         emit(.status("正在准备…"))
@@ -75,12 +84,13 @@ final class RipRunner {
             artifacts = try await runDirect()
         }
 
-        let report = RipReport(album: plan.album,
-                               artist: plan.artist,
+        let report = RipReport(metadata: plan.metadata,
                                driveName: plan.driveName,
                                engineName: engineName,
                                speedLabel: speedLabel,
                                format: plan.format,
+                               settings: plan.audio,
+                               qualityMode: plan.qualityMode,
                                startedAt: startedAt,
                                finishedAt: Date(),
                                tracks: artifacts)
@@ -89,6 +99,21 @@ final class RipRunner {
         emit(.overall(1.0))
         emit(.status("完成"))
         return report
+    }
+
+    private var albumDirectory: URL {
+        OutputPlanner.directory(base: plan.outputDirectory,
+                                layout: plan.outputLayout,
+                                metadata: plan.metadata)
+    }
+
+    private func destination(for track: Track) -> URL? {
+        let directory = albumDirectory
+        let name = Encoder.trackFileName(number: track.number, title: track.title, format: plan.format,
+                                         pattern: plan.fileNamePattern,
+                                         artist: plan.metadata.artist,
+                                         album: plan.metadata.album)
+        return OutputPlanner.resolve(directory.appendingPathComponent(name), policy: plan.existingPolicy)
     }
 
     private var resolvedEngine: EngineKind {
@@ -155,17 +180,22 @@ final class RipRunner {
             }
 
             let sha = Encoder.sha1PCM(file: temporary)
-            let desired = plan.outputDirectory.appendingPathComponent(
-                Encoder.trackFileName(number: track.number, title: track.title, format: plan.format,
-                                      pattern: plan.fileNamePattern, artist: plan.artist, album: plan.album))
-            let finalURL = Encoder.uniqueURL(desired)
+            let sourceCRC = PCMTools.crc32OfAIFF(temporary)
+            guard let finalURL = destination(for: track) else {
+                emit(.trackState(track.number, .warning("已存在，跳过")))
+                emit(.log(.info, "跳过已存在文件：\(track.title)"))
+                emit(.overall(overall(index: index + 1, fraction: 0, total: total)))
+                try? FileManager.default.removeItem(at: temporary)
+                continue
+            }
 
             emit(.status("正在编码 \(track.title)"))
             do {
-                if plan.format == .aiff {
+                if plan.format == .aiff, plan.audio.sampleRate == .source,
+                   plan.audio.bitDepth == .d16, plan.audio.channels == .source {
                     try FileManager.default.moveItem(at: temporary, to: finalURL)
                 } else {
-                    try Encoder.transcode(source: temporary, to: finalURL, format: plan.format)
+                    try Encoder.transcode(source: temporary, to: finalURL, format: plan.format, audio: plan.audio)
                     try? FileManager.default.removeItem(at: temporary)
                 }
             } catch {
@@ -176,7 +206,9 @@ final class RipRunner {
 
             let bytes = Encoder.fileSize(finalURL)
             artifacts.append(TrackArtifact(track: track, url: finalURL, pcmSHA1: sha,
-                                           fileBytes: bytes, c2Errors: 0, retries: 0))
+                                           crc32: sourceCRC,
+                                           fileBytes: bytes, c2Errors: 0, retries: 0, verified: nil))
+            writeTags(for: track, url: finalURL)
             emit(.trackProgress(track.number, 1))
             emit(.trackState(track.number, .done(sha: sha)))
             emit(.overall(overall(index: index + 1, fraction: 0, total: total)))
@@ -351,22 +383,30 @@ final class RipRunner {
                                                frames: source.frames,
                                                hardware: hardware)
             }
+            if plan.audio.normalize {
+                adjusted = PCMTools.normalized(adjusted)
+                emit(.log(.info, "已进行峰值归一化"))
+            }
             handle.write(adjusted)
             try? handle.close()
 
-            let sha = Insecure.SHA1.hash(data: adjusted).map { String(format: "%02x", $0) }.joined()
-            let desired = plan.outputDirectory.appendingPathComponent(
-                Encoder.trackFileName(number: track.number, title: track.title, format: plan.format,
-                                      pattern: plan.fileNamePattern, artist: plan.artist, album: plan.album))
-            let finalURL = Encoder.uniqueURL(desired)
+            let sha = PCMTools.sha1(adjusted)
+            let crc = PCMTools.crc32(adjusted)
+            guard let finalURL = destination(for: track) else {
+                emit(.trackState(track.number, .warning("已存在，跳过")))
+                emit(.log(.info, "跳过已存在文件：\(track.title)"))
+                emit(.overall(overall(index: index + 1, fraction: 0, total: total)))
+                try? FileManager.default.removeItem(at: wavURL)
+                continue
+            }
 
             emit(.status("正在编码 \(track.title)"))
             do {
-                if plan.format == .wav {
+                if plan.format == .wav, plan.audio.sampleRate == .source,
+                   plan.audio.bitDepth == .d16, plan.audio.channels == .source {
                     try FileManager.default.moveItem(at: wavURL, to: finalURL)
                 } else {
-                    try Encoder.transcode(source: wavURL, to: finalURL, format: plan.format)
-                    try? FileManager.default.removeItem(at: wavURL)
+                    try Encoder.transcode(source: wavURL, to: finalURL, format: plan.format, audio: plan.audio)
                 }
             } catch {
                 emit(.trackState(track.number, .failed(error.localizedDescription)))
@@ -375,12 +415,27 @@ final class RipRunner {
             }
 
             let bytes = Encoder.fileSize(finalURL)
-            let state: TrackRunState = (c2Errors > 0 || failedSectors > 0)
-                ? .warning("读取错误 \(c2Errors) / 补静音 \(failedSectors)")
-                : .done(sha: sha)
-            artifacts.append(TrackArtifact(track: track, url: finalURL, pcmSHA1: sha,
+            var verified: Bool? = nil
+            if plan.qualityMode == .secure {
+                emit(.status("正在二次校验 \(track.title)"))
+                verified = await verify(track: track, source: source, hardware: hardware,
+                                        expectedSHA: sha)
+            }
+            writeTags(for: track, url: finalURL)
+            keepRawWAV(wavURL, for: track, finalURL: finalURL)
+            if plan.format != .wav { try? FileManager.default.removeItem(at: wavURL) }
+
+            let state: TrackRunState
+            if verified == false {
+                state = .warning("二次校验不一致")
+            } else if c2Errors > 0 || failedSectors > 0 {
+                state = .warning("读取错误 \(c2Errors) / 补静音 \(failedSectors)")
+            } else {
+                state = .done(sha: sha)
+            }
+            artifacts.append(TrackArtifact(track: track, url: finalURL, pcmSHA1: sha, crc32: crc,
                                            fileBytes: bytes, c2Errors: c2Errors + failedSectors,
-                                           retries: retries))
+                                           retries: retries, verified: verified))
             resolvedRetries += retries
             emit(.trackProgress(track.number, 1))
             emit(.trackState(track.number, state))
@@ -539,12 +594,15 @@ final class RipRunner {
             try? handle.close()
 
             let sha = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-            let desired = plan.outputDirectory.appendingPathComponent(
-                Encoder.trackFileName(number: track.number, title: track.title, format: plan.format,
-                                      pattern: plan.fileNamePattern, artist: plan.artist, album: plan.album))
-            let finalURL = Encoder.uniqueURL(desired)
+            let demoCRC = PCMTools.crc32OfWAV(wavURL)
+            guard let finalURL = destination(for: track) else {
+                emit(.trackState(track.number, .warning("已存在，跳过")))
+                emit(.overall(overall(index: index + 1, fraction: 0, total: total)))
+                try? FileManager.default.removeItem(at: wavURL)
+                continue
+            }
             if plan.format != .wav {
-                try Encoder.transcode(source: wavURL, to: finalURL, format: plan.format)
+                try Encoder.transcode(source: wavURL, to: finalURL, format: plan.format, audio: plan.audio)
                 try? FileManager.default.removeItem(at: wavURL)
             } else {
                 try FileManager.default.moveItem(at: wavURL, to: finalURL)
@@ -552,7 +610,9 @@ final class RipRunner {
 
             let bytes = Encoder.fileSize(finalURL)
             artifacts.append(TrackArtifact(track: track, url: finalURL, pcmSHA1: sha,
-                                           fileBytes: bytes, c2Errors: 0, retries: 0))
+                                           crc32: demoCRC,
+                                           fileBytes: bytes, c2Errors: 0, retries: 0, verified: nil))
+            writeTags(for: track, url: finalURL)
             emit(.trackProgress(track.number, 1))
             emit(.trackState(track.number, .done(sha: sha)))
             emit(.overall(overall(index: index + 1, fraction: 0, total: total)))
@@ -602,15 +662,110 @@ final class RipRunner {
         return written
     }
 
+    private func writeTags(for track: Track, url: URL) {
+        guard plan.writeTags else { return }
+        guard plan.format == .flac else {
+            emit(.log(.info, "标签写入目前支持 FLAC；\(plan.format.shortTitle) 已跳过标签"))
+            return
+        }
+        var fields: [String: String] = [
+            "TITLE": track.title,
+            "TRACKNUMBER": String(track.number),
+            "TRACKTOTAL": String(plan.tracks.count),
+            "ALBUM": plan.metadata.album,
+            "ARTIST": plan.metadata.artist,
+            "ALBUMARTIST": plan.metadata.albumArtist,
+            "DATE": plan.metadata.year,
+            "GENRE": plan.metadata.genre,
+            "COMPOSER": plan.metadata.composer,
+            "CONDUCTOR": plan.metadata.conductor,
+            "PERFORMER": plan.metadata.performer,
+            "LABEL": plan.metadata.label,
+            "COPYRIGHT": plan.metadata.copyright,
+            "ISRC": plan.metadata.isrc,
+            "BARCODE": plan.metadata.upc,
+            "DISCNUMBER": plan.metadata.discNumber,
+            "LYRICS": plan.metadata.lyrics
+        ]
+        fields = fields.filter { !$0.value.isEmpty }
+
+        do {
+            try FLACTagger.write(fields: fields,
+                                 cover: plan.embedCover ? plan.coverData : nil,
+                                 to: url)
+            emit(.log(.info, "已写入 FLAC 标签" + (plan.embedCover && plan.coverData != nil ? "与封面" : "")))
+        } catch {
+            emit(.log(.warning, "写入 FLAC 标签失败：\(error.localizedDescription)"))
+        }
+    }
+
+    private func keepRawWAV(_ wavURL: URL, for track: Track, finalURL: URL) {
+        guard plan.audio.keepRawWAV, plan.format != .wav else { return }
+        guard FileManager.default.fileExists(atPath: wavURL.path) else { return }
+        let base = finalURL.deletingPathExtension().lastPathComponent + " (PCM).wav"
+        guard let target = OutputPlanner.resolve(albumDirectory.appendingPathComponent(base),
+                                                 policy: plan.existingPolicy) else { return }
+        do {
+            try FileManager.default.copyItem(at: wavURL, to: target)
+            emit(.log(.info, "保留原始 PCM：\(target.lastPathComponent)"))
+        } catch {
+            emit(.log(.warning, "保留原始 PCM 失败：\(error.localizedDescription)"))
+        }
+    }
+
+    private func verify(track: Track, source: Track, hardware: CDHardware,
+                        expectedSHA: String) async -> Bool? {
+        var pcm = Data()
+        var position = 0
+        var chunkSize = 32
+        while position < source.frames {
+            if Task.isCancelled { return nil }
+            let count = min(chunkSize, source.frames - position)
+            do {
+                var c2 = 0
+                var tries = 0
+                let chunk = try readChunk(hardware: hardware,
+                                          lba: source.startLBA + position,
+                                          sectors: count,
+                                          c2: &c2,
+                                          retries: &tries)
+                pcm.append(contentsOf: Self.pcmBytes(from: chunk))
+                position += count
+                chunkSize = min(32, chunkSize * 2)
+            } catch {
+                if count > 1 {
+                    chunkSize = max(1, count / 2)
+                    continue
+                }
+                return false
+            }
+        }
+        var adjusted = pcm
+        if plan.readOffset != 0 {
+            adjusted = Self.applyingOffset(pcm,
+                                           samples: plan.readOffset,
+                                           startLBA: source.startLBA,
+                                           frames: source.frames,
+                                           hardware: hardware)
+        }
+        if plan.audio.normalize {
+            adjusted = PCMTools.normalized(adjusted)
+        }
+        let ok = PCMTools.sha1(adjusted) == expectedSHA
+        emit(.log(ok ? .success : .warning,
+                  ok ? "\(track.title) 二次读取校验一致" : "\(track.title) 二次读取校验不一致"))
+        return ok
+    }
+
     private func writeSidecars(_ report: RipReport) throws {
-        let base = Encoder.safeFileName(plan.album.isEmpty ? "Extract CD" : plan.album)
+        let base = Encoder.safeFileName(plan.metadata.album.isEmpty ? "Extract CD" : plan.metadata.album)
         if plan.makeCue {
-            let url = Encoder.uniqueURL(plan.outputDirectory.appendingPathComponent(base + ".cue"))
+            let url = Encoder.uniqueURL(albumDirectory.appendingPathComponent(base + ".cue"))
             try Encoder.writeCue(report: report, to: url)
             emit(.log(.info, "已写入 \(url.lastPathComponent)"))
         }
         if plan.makeLog {
-            let url = Encoder.uniqueURL(plan.outputDirectory.appendingPathComponent(base + ".log"))
+            let url = Encoder.uniqueURL(albumDirectory.appendingPathComponent(base + ".log"))
             try Encoder.writeLog(report: report, to: url)
             emit(.log(.info, "已写入 \(url.lastPathComponent)"))
         }
