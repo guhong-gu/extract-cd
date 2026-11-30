@@ -160,7 +160,7 @@ static NSString *const kCDUpdateRepository = @"guhong-gu/extract-cd";
         NSString *name = [asset[@"name"] lowercaseString] ?: @"";
         if ([name containsString:token]) [pool addObject:asset];
     }
-    if (pool.count == 0) pool = [assets mutableCopy];
+    if (pool.count == 0) return @{};
 
     NSDictionary *best = nil;
     for (NSString *suffix in @[@".dmg", @".zip"]) {
@@ -169,12 +169,6 @@ static NSString *const kCDUpdateRepository = @"guhong-gu/extract-cd";
             if ([name hasSuffix:suffix]) { best = asset; break; }
         }
         if (best) break;
-    }
-    if (!best) {
-        for (NSDictionary *asset in assets) {
-            NSString *name = [asset[@"name"] lowercaseString] ?: @"";
-            if ([name hasSuffix:@".dmg"] || [name hasSuffix:@".zip"]) { best = asset; break; }
-        }
     }
     return best ?: @{};
 }

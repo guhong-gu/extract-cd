@@ -400,16 +400,13 @@ final class UpdateManager: ObservableObject {
     /// 优先选择与当前架构匹配的 DMG，其次 zip，最后才退回其它资源
     private nonisolated static func selectAsset(from assets: [GitHubAsset]) -> GitHubAsset? {
         let token = architectureToken
-        let archAssets = assets.filter { $0.name.lowercased().contains(token) }
-        let pool = archAssets.isEmpty ? assets : archAssets
+        let pool = assets.filter { $0.name.lowercased().contains(token) }
 
         func first(where suffix: String, in list: [GitHubAsset]) -> GitHubAsset? {
             list.first { $0.name.lowercased().hasSuffix(suffix) }
         }
         return first(where: ".dmg", in: pool)
             ?? first(where: ".zip", in: pool)
-            ?? first(where: ".dmg", in: assets)
-            ?? first(where: ".zip", in: assets)
     }
 
     // MARK: 版本工具
