@@ -67,6 +67,18 @@
     _makeLog = [defaults objectForKey:@"legacyMakeLog"] != nil ? [defaults boolForKey:@"legacyMakeLog"] : YES;
     _fileNamePattern = [defaults stringForKey:@"legacyFileNamePattern"] ?: @"%n - %t";
     _readOffset = [defaults integerForKey:@"legacyReadOffset"];
+    _sampleRate = (CDSampleRate)[defaults integerForKey:@"legacySampleRate"];
+    _bitDepth = [defaults objectForKey:@"legacyBitDepth"] ? (CDBitDepth)[defaults integerForKey:@"legacyBitDepth"] : CDBitDepth16;
+    _channels = (CDChannels)[defaults integerForKey:@"legacyChannels"];
+    _aacBitrate = [defaults objectForKey:@"legacyAACBitrate"] ? [defaults integerForKey:@"legacyAACBitrate"] : 256;
+    _normalizeAudio = [defaults boolForKey:@"legacyNormalize"];
+    _keepRawWAV = [defaults boolForKey:@"legacyKeepRawWAV"];
+    _qualityMode = [defaults objectForKey:@"legacyQualityMode"] ? (CDQualityMode)[defaults integerForKey:@"legacyQualityMode"] : CDQualityModeSecure;
+    _outputLayout = [defaults objectForKey:@"legacyOutputLayout"] ? (CDOutputLayout)[defaults integerForKey:@"legacyOutputLayout"] : CDOutputLayoutArtistAlbum;
+    _existingPolicy = [defaults objectForKey:@"legacyExistingPolicy"] ? (CDExistingPolicy)[defaults integerForKey:@"legacyExistingPolicy"] : CDExistingPolicyUniquify;
+    _writeTags = [defaults objectForKey:@"legacyWriteTags"] != nil ? [defaults boolForKey:@"legacyWriteTags"] : YES;
+    _embedCover = [defaults objectForKey:@"legacyEmbedCover"] != nil ? [defaults boolForKey:@"legacyEmbedCover"] : YES;
+    _metadata = [[CDMetadata alloc] init];
 
     _drives = [NSMutableArray array];
     _selectedTracks = [NSMutableSet set];
@@ -367,6 +379,14 @@
     self.coverImageView.imageScaling = NSImageScaleProportionallyUpOrDown;
     self.coverImageView.hidden = YES;
     [sidebar addSubview:self.coverImageView];
+
+    NSButton *editMetadata = [[NSButton alloc] initWithFrame:NSMakeRect(84, my, 170, 26)];
+    editMetadata.bezelStyle = NSBezelStyleRounded;
+    editMetadata.title = @"编辑元数据…";
+    editMetadata.font = [NSFont systemFontOfSize:11];
+    editMetadata.target = self;
+    editMetadata.action = @selector(editMetadata:);
+    [sidebar addSubview:editMetadata];
 }
 
 #pragma mark - 控件辅助
@@ -481,6 +501,11 @@
             self.disc = disc;
             self.albumField.stringValue = [disc.name isEqualToString:@"音频 CD"] ? @"" : disc.name;
             self.artistField.stringValue = @"";
+            self.metadata = [[CDMetadata alloc] init];
+            self.metadata.album = self.albumField.stringValue;
+            self.coverImage = nil;
+            self.coverImageView.image = nil;
+            self.coverImageView.hidden = YES;
             [self.selectedTracks removeAllObjects];
             for (CDTrack *track in disc.tracks) {
                 if (track.isAudio) [self.selectedTracks addObject:@(track.number)];
@@ -606,6 +631,13 @@
     }
 }
 
+- (NSData *)coverJPEGData {
+    if (!self.coverImage) return nil;
+    NSData *tiff = [self.coverImage TIFFRepresentation];
+    NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:tiff];
+    return [rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.92}];
+}
+
 - (void)controlTextDidEndEditing:(NSNotification *)notification {
     NSTextField *field = notification.object;
     if (field == self.fileNameField) {
@@ -617,6 +649,11 @@
     if (field == self.offsetField) {
         self.readOffset = field.integerValue;
         [[NSUserDefaults standardUserDefaults] setInteger:self.readOffset forKey:@"legacyReadOffset"];
+        return;
+    }
+    if (field == self.aacField) {
+        self.aacBitrate = MAX(64, field.integerValue);
+        [[NSUserDefaults standardUserDefaults] setInteger:self.aacBitrate forKey:@"legacyAACBitrate"];
         return;
     }
     if (field.tag < 0 || field.tag >= (NSInteger)self.disc.tracks.count) return;
@@ -638,6 +675,19 @@
     self.makeLog = self.logCheck.state == NSControlStateValueOn;
     if (self.fileNameField) self.fileNamePattern = self.fileNameField.stringValue;
     if (self.offsetField) self.readOffset = self.offsetField.integerValue;
+    if (self.sampleRatePopup) self.sampleRate = (CDSampleRate)self.sampleRatePopup.indexOfSelectedItem;
+    if (self.bitDepthPopup) self.bitDepth = (self.bitDepthPopup.indexOfSelectedItem == 0) ? CDBitDepth16 : CDBitDepth24;
+    if (self.channelsPopup) self.channels = (CDChannels)self.channelsPopup.indexOfSelectedItem;
+    if (self.aacField) self.aacBitrate = MAX(64, self.aacField.integerValue);
+    if (self.qualityPopup) self.qualityMode = self.qualityPopup.indexOfSelectedItem == 0 ? CDQualityModeSecure : CDQualityModeBurst;
+    if (self.layoutPopup) self.outputLayout = (CDOutputLayout)self.layoutPopup.indexOfSelectedItem;
+    if (self.policyPopup) self.existingPolicy = (CDExistingPolicy)self.policyPopup.indexOfSelectedItem;
+    if (self.normalizeCheck) self.normalizeAudio = self.normalizeCheck.state == NSControlStateValueOn;
+    if (self.keepRawCheck) self.keepRawWAV = self.keepRawCheck.state == NSControlStateValueOn;
+    if (self.writeTagsCheck) self.writeTags = self.writeTagsCheck.state == NSControlStateValueOn;
+    if (self.embedCoverCheck) self.embedCover = self.embedCoverCheck.state == NSControlStateValueOn;
+    self.metadata.album = self.albumField.stringValue;
+    self.metadata.artist = self.artistField.stringValue;
 
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     [defaults setInteger:self.format forKey:@"legacyFormat"];
@@ -647,6 +697,17 @@
     [defaults setBool:self.makeLog forKey:@"legacyMakeLog"];
     [defaults setObject:self.fileNamePattern forKey:@"legacyFileNamePattern"];
     [defaults setInteger:self.readOffset forKey:@"legacyReadOffset"];
+    [defaults setInteger:self.sampleRate forKey:@"legacySampleRate"];
+    [defaults setInteger:self.bitDepth forKey:@"legacyBitDepth"];
+    [defaults setInteger:self.channels forKey:@"legacyChannels"];
+    [defaults setInteger:self.aacBitrate forKey:@"legacyAACBitrate"];
+    [defaults setInteger:self.qualityMode forKey:@"legacyQualityMode"];
+    [defaults setInteger:self.outputLayout forKey:@"legacyOutputLayout"];
+    [defaults setInteger:self.existingPolicy forKey:@"legacyExistingPolicy"];
+    [defaults setBool:self.normalizeAudio forKey:@"legacyNormalize"];
+    [defaults setBool:self.keepRawWAV forKey:@"legacyKeepRawWAV"];
+    [defaults setBool:self.writeTags forKey:@"legacyWriteTags"];
+    [defaults setBool:self.embedCover forKey:@"legacyEmbedCover"];
 }
 
 - (void)chooseFolder:(id)sender {
@@ -714,6 +775,13 @@
             }
             self.albumField.stringValue = match.album;
             self.artistField.stringValue = match.artist ?: @"";
+            self.metadata.album = match.album;
+            self.metadata.artist = match.artist ?: @"";
+            self.metadata.albumArtist = match.artist ?: @"";
+            if (match.year.length) self.metadata.year = match.year;
+            if (match.genre.length) self.metadata.genre = match.genre;
+            if (match.label.length) self.metadata.label = match.label;
+            if (match.upc.length) self.metadata.upc = match.upc;
             for (CDTrack *track in self.disc.tracks) {
                 NSString *title = match.trackTitles[@(track.number)];
                 if (title.length) track.title = title;
@@ -729,6 +797,7 @@
                 dispatch_async(dispatch_get_main_queue(), ^{
                     NSImage *image = [[NSImage alloc] initWithData:data];
                     if (image) {
+                        self.coverImage = image;
                         self.coverImageView.image = image;
                         self.coverImageView.hidden = NO;
                         NSString *path = [self.outputPath stringByAppendingPathComponent:@"cover.jpg"];
@@ -741,6 +810,275 @@
             }];
         });
     }];
+}
+
+#pragma mark - 抓取参数
+
+- (NSPopUpButton *)popupAt:(NSRect)frame items:(NSArray<NSString *> *)items tags:(NSArray<NSNumber *> *)tags action:(SEL)action {
+    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:frame pullsDown:NO];
+    for (NSInteger i = 0; i < items.count; i++) {
+        [popup addItemWithTitle:items[i]];
+        popup.lastItem.tag = i < tags.count ? tags[i].integerValue : i;
+    }
+    popup.target = self;
+    popup.action = action;
+    return popup;
+}
+
+- (void)openAdvancedSettings:(id)sender {
+    if (self.advancedWindow) { [self.window beginSheet:self.advancedWindow completionHandler:nil]; return; }
+    NSWindow *sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 520, 600)
+                                                 styleMask:NSWindowStyleMaskTitled
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+    sheet.title = @"抓取参数";
+    NSView *content = sheet.contentView;
+
+    CGFloat left = 20, right = 270, width = 230, y = 566;
+    NSTextField *title = [self label:@"抓取参数" frame:NSMakeRect(left, y, 300, 20) size:14 weight:NSFontWeightSemibold color:[NSColor labelColor]];
+    [content addSubview:title];
+    y -= 44;
+    [content addSubview:[self label:@"采样率" frame:NSMakeRect(left, y + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
+    self.sampleRatePopup = [self popupAt:NSMakeRect(left + 76, y, 154, 24)
+                                   items:@[@"跟随源（44.1 kHz）", @"44.1 kHz", @"48 kHz", @"96 kHz"]
+                                    tags:@[@0, @44100, @48000, @96000]
+                                  action:@selector(settingsChanged:)];
+    [self.sampleRatePopup selectItemWithTag:self.sampleRate];
+    [content addSubview:self.sampleRatePopup];
+    y -= 32;
+    [content addSubview:[self label:@"位深" frame:NSMakeRect(left, y + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
+    self.bitDepthPopup = [self popupAt:NSMakeRect(left + 76, y, 100, 24)
+                                  items:@[@"16 bit", @"24 bit"] tags:@[@16, @24] action:@selector(settingsChanged:)];
+    [self.bitDepthPopup selectItemWithTag:self.bitDepth];
+    [content addSubview:self.bitDepthPopup];
+    y -= 32;
+    [content addSubview:[self label:@"声道" frame:NSMakeRect(left, y + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
+    self.channelsPopup = [self popupAt:NSMakeRect(left + 76, y, 154, 24)
+                                  items:@[@"跟随源（立体声）", @"单声道", @"立体声"]
+                                   tags:@[@0, @1, @2] action:@selector(settingsChanged:)];
+    [self.channelsPopup selectItemWithTag:self.channels];
+    [content addSubview:self.channelsPopup];
+    y -= 32;
+    [content addSubview:[self label:@"AAC 码率" frame:NSMakeRect(left, y + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
+    self.aacField = [[NSTextField alloc] initWithFrame:NSMakeRect(left + 76, y, 70, 24)];
+    self.aacField.stringValue = [NSString stringWithFormat:@"%ld", (long)self.aacBitrate];
+    self.aacField.delegate = self;
+    [content addSubview:self.aacField];
+    [content addSubview:[self label:@"kbps" frame:NSMakeRect(left + 152, y + 4, 40, 16) size:10 color:[NSColor tertiaryLabelColor]]];
+
+    y -= 40;
+    [content addSubview:[self label:@"质量模式" frame:NSMakeRect(left, y + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
+    self.qualityPopup = [self popupAt:NSMakeRect(left + 76, y, 180, 24)
+                                 items:@[@"Secure（二次读取校验）", @"Burst（快速单次读取）"]
+                                  tags:@[@0, @1] action:@selector(settingsChanged:)];
+    [self.qualityPopup selectItemWithTag:self.qualityMode];
+    [content addSubview:self.qualityPopup];
+
+    y -= 40;
+    [content addSubview:[self label:@"目录结构" frame:NSMakeRect(left, y + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
+    self.layoutPopup = [self popupAt:NSMakeRect(left + 76, y, 180, 24)
+                                items:@[@"直接放在输出目录", @"按艺术家", @"按专辑", @"艺术家 / 专辑"]
+                                 tags:@[@0, @1, @2, @3] action:@selector(settingsChanged:)];
+    [self.layoutPopup selectItemWithTag:self.outputLayout];
+    [content addSubview:self.layoutPopup];
+
+    y -= 40;
+    [content addSubview:[self label:@"同名文件" frame:NSMakeRect(left, y + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
+    self.policyPopup = [self popupAt:NSMakeRect(left + 76, y, 180, 24)
+                                items:@[@"跳过", @"覆盖", @"自动添加 (2)"]
+                                 tags:@[@0, @1, @2] action:@selector(settingsChanged:)];
+    [self.policyPopup selectItemWithTag:self.existingPolicy];
+    [content addSubview:self.policyPopup];
+
+    y -= 46;
+    self.normalizeCheck = [[NSButton alloc] initWithFrame:NSMakeRect(left, y, 230, 20)];
+    self.normalizeCheck.buttonType = NSButtonTypeSwitch;
+    self.normalizeCheck.title = @"峰值归一化";
+    self.normalizeCheck.state = self.normalizeAudio ? NSControlStateValueOn : NSControlStateValueOff;
+    self.normalizeCheck.target = self;
+    self.normalizeCheck.action = @selector(settingsChanged:);
+    [content addSubview:self.normalizeCheck];
+    y -= 28;
+    self.keepRawCheck = [[NSButton alloc] initWithFrame:NSMakeRect(left, y, 230, 20)];
+    self.keepRawCheck.buttonType = NSButtonTypeSwitch;
+    self.keepRawCheck.title = @"保留原始 WAV";
+    self.keepRawCheck.state = self.keepRawWAV ? NSControlStateValueOn : NSControlStateValueOff;
+    self.keepRawCheck.target = self;
+    self.keepRawCheck.action = @selector(settingsChanged:);
+    [content addSubview:self.keepRawCheck];
+    y -= 28;
+    self.writeTagsCheck = [[NSButton alloc] initWithFrame:NSMakeRect(left, y, 230, 20)];
+    self.writeTagsCheck.buttonType = NSButtonTypeSwitch;
+    self.writeTagsCheck.title = @"写入 FLAC 标签";
+    self.writeTagsCheck.state = self.writeTags ? NSControlStateValueOn : NSControlStateValueOff;
+    self.writeTagsCheck.target = self;
+    self.writeTagsCheck.action = @selector(settingsChanged:);
+    [content addSubview:self.writeTagsCheck];
+    y -= 28;
+    self.embedCoverCheck = [[NSButton alloc] initWithFrame:NSMakeRect(left, y, 230, 20)];
+    self.embedCoverCheck.buttonType = NSButtonTypeSwitch;
+    self.embedCoverCheck.title = @"嵌入专辑封面";
+    self.embedCoverCheck.state = self.embedCover ? NSControlStateValueOn : NSControlStateValueOff;
+    self.embedCoverCheck.target = self;
+    self.embedCoverCheck.action = @selector(settingsChanged:);
+    [content addSubview:self.embedCoverCheck];
+
+    [content addSubview:[self label:@"标签写入目前支持 FLAC；其他格式写 CUE 与日志。" frame:NSMakeRect(left, 42, 460, 16)
+                              size:9 color:[NSColor tertiaryLabelColor]]];
+
+    NSButton *close = [[NSButton alloc] initWithFrame:NSMakeRect(420, 14, 80, 26)];
+    close.bezelStyle = NSBezelStyleRounded;
+    close.title = @"完成";
+    close.target = self;
+    close.action = @selector(closeAdvancedSettings:);
+    [content addSubview:close];
+
+    self.advancedWindow = sheet;
+    [self.window beginSheet:sheet completionHandler:nil];
+}
+
+- (void)closeAdvancedSettings:(id)sender {
+    [self settingsChanged:nil];
+    [self.window endSheet:self.advancedWindow];
+    [self.advancedWindow orderOut:nil];
+}
+
+#pragma mark - 元数据编辑
+
+- (void)editMetadata:(id)sender {
+    self.metadata.album = self.albumField.stringValue;
+    self.metadata.artist = self.artistField.stringValue;
+    if (self.metadataWindow) { [self.window beginSheet:self.metadataWindow completionHandler:nil]; return; }
+    NSWindow *sheet = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 560, 520)
+                                                 styleMask:NSWindowStyleMaskTitled
+                                                   backing:NSBackingStoreBuffered
+                                                     defer:NO];
+    sheet.title = @"编辑元数据";
+    NSView *content = sheet.contentView;
+    [content addSubview:[self label:@"编辑元数据" frame:NSMakeRect(20, 480, 300, 20)
+                              size:14 weight:NSFontWeightSemibold color:[NSColor labelColor]]];
+
+    NSArray<NSArray<NSString *> *> *rows = @[
+        @[@"album", @"专辑", @"albumArtist", @"专辑艺术家"],
+        @[@"artist", @"艺术家", @"year", @"年份"],
+        @[@"genre", @"流派", @"discNumber", @"碟片编号"],
+        @[@"composer", @"作曲家", @"conductor", @"指挥"],
+        @[@"performer", @"演奏者", @"label", @"唱片公司"],
+        @[@"copyright", @"版权", @"isrc", @"ISRC"],
+        @[@"upc", @"UPC / EAN", @"", @""]
+    ];
+    self.metadataEditorFields = [NSMutableDictionary dictionary];
+    CGFloat y = 440;
+    for (NSArray *row in rows) {
+        for (int col = 0; col < 2; col++) {
+            NSString *key = row[col * 2];
+            NSString *title = row[col * 2 + 1];
+            if (!key.length) continue;
+            CGFloat x = 20 + col * 210;
+            [content addSubview:[self label:title frame:NSMakeRect(x, y + 24, 180, 14)
+                                      size:9 color:[NSColor secondaryLabelColor]]];
+            NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(x, y, 180, 24)];
+            field.font = [NSFont systemFontOfSize:11];
+            id value = [self.metadata valueForKey:key];
+            field.stringValue = [value isKindOfClass:[NSString class]] ? value : @"";
+            [content addSubview:field];
+            self.metadataEditorFields[key] = field;
+        }
+        y -= 44;
+    }
+
+    self.metadataCoverView = [[NSImageView alloc] initWithFrame:NSMakeRect(430, 352, 90, 90)];
+    self.metadataCoverView.imageScaling = NSImageScaleProportionallyUpOrDown;
+    self.metadataCoverView.image = self.coverImage;
+    [content addSubview:self.metadataCoverView];
+
+    NSButton *choose = [[NSButton alloc] initWithFrame:NSMakeRect(430, 324, 100, 24)];
+    choose.bezelStyle = NSBezelStyleRounded;
+    choose.title = @"选择封面…";
+    choose.target = self;
+    choose.action = @selector(chooseCover:);
+    [content addSubview:choose];
+    NSButton *remove = [[NSButton alloc] initWithFrame:NSMakeRect(430, 296, 100, 24)];
+    remove.bezelStyle = NSBezelStyleRounded;
+    remove.title = @"移除封面";
+    remove.target = self;
+    remove.action = @selector(removeCover:);
+    [content addSubview:remove];
+
+    [content addSubview:[self label:@"歌词" frame:NSMakeRect(20, 166, 60, 14)
+                              size:9 color:[NSColor secondaryLabelColor]]];
+    NSScrollView *lyricsScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(20, 52, 510, 108)];
+    lyricsScroll.hasVerticalScroller = YES;
+    lyricsScroll.borderType = NSBezelBorder;
+    NSTextView *lyrics = [[NSTextView alloc] initWithFrame:lyricsScroll.bounds];
+    lyrics.font = [NSFont systemFontOfSize:11];
+    lyrics.string = self.metadata.lyrics ?: @"";
+    lyricsScroll.documentView = lyrics;
+    lyrics.autoresizingMask = NSViewWidthSizable;
+    [content addSubview:lyricsScroll];
+    self.metadataEditorFields[@"lyrics"] = (NSTextField *)lyrics;
+
+    [content addSubview:[self label:@"提示：FLAC 会写入标签与封面；CUE 与日志包含全部字段。"
+                              frame:NSMakeRect(20, 30, 400, 16) size:9 color:[NSColor tertiaryLabelColor]]];
+
+    NSButton *cancel = [[NSButton alloc] initWithFrame:NSMakeRect(380, 4, 70, 24)];
+    cancel.bezelStyle = NSBezelStyleRounded;
+    cancel.title = @"取消";
+    cancel.target = self;
+    cancel.action = @selector(closeMetadataEditor:);
+    [content addSubview:cancel];
+    NSButton *save = [[NSButton alloc] initWithFrame:NSMakeRect(460, 4, 80, 24)];
+    save.bezelStyle = NSBezelStyleRounded;
+    save.title = @"保存";
+    save.target = self;
+    save.action = @selector(saveMetadataEditor:);
+    [content addSubview:save];
+
+    self.metadataWindow = sheet;
+    [self.window beginSheet:sheet completionHandler:nil];
+}
+
+- (void)closeMetadataEditor:(id)sender {
+    [self.window endSheet:self.metadataWindow];
+    [self.metadataWindow orderOut:nil];
+}
+
+- (void)saveMetadataEditor:(id)sender {
+    for (NSString *key in self.metadataEditorFields) {
+        id field = self.metadataEditorFields[key];
+        NSString *value = [field isKindOfClass:[NSTextView class]] ? [(NSTextView *)field string] : [(NSTextField *)field stringValue];
+        if ([key isEqualToString:@"lyrics"]) {
+            self.metadata.lyrics = value ?: @"";
+        } else {
+            [self.metadata setValue:value ?: @"" forKey:key];
+        }
+    }
+    self.albumField.stringValue = self.metadata.album ?: @"";
+    self.artistField.stringValue = self.metadata.artist ?: @"";
+    [self updateDiscHeader];
+    [self closeMetadataEditor:nil];
+}
+
+- (void)chooseCover:(id)sender {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.allowedFileTypes = @[@"jpg", @"jpeg", @"png"];
+    panel.allowsMultipleSelection = NO;
+    if ([panel runModal] == NSModalResponseOK && panel.URL) {
+        NSImage *image = [[NSImage alloc] initWithContentsOfURL:panel.URL];
+        if (image) {
+            self.coverImage = image;
+            self.metadataCoverView.image = image;
+            self.coverImageView.image = image;
+            self.coverImageView.hidden = NO;
+        }
+    }
+}
+
+- (void)removeCover:(id)sender {
+    self.coverImage = nil;
+    self.metadataCoverView.image = nil;
+    self.coverImageView.image = nil;
+    self.coverImageView.hidden = YES;
 }
 
 #pragma mark - 抓取
@@ -791,6 +1129,21 @@
     request.makeLog = self.makeLog;
     request.fileNamePattern = self.fileNamePattern;
     request.readOffset = self.readOffset;
+    self.metadata.album = self.albumField.stringValue;
+    self.metadata.artist = self.artistField.stringValue;
+    request.metadata = self.metadata;
+    request.sampleRate = self.sampleRate;
+    request.bitDepth = self.bitDepth;
+    request.channels = self.channels;
+    request.aacBitrate = self.aacBitrate;
+    request.normalize = self.normalizeAudio;
+    request.keepRawWAV = self.keepRawWAV;
+    request.qualityMode = self.qualityMode;
+    request.outputLayout = self.outputLayout;
+    request.existingPolicy = self.existingPolicy;
+    request.writeTags = self.writeTags;
+    request.embedCover = self.embedCover;
+    request.coverData = [self coverJPEGData];
     request.isDemo = self.disc.source == CDDiscSourceDemo;
 
     [self logLine:[NSString stringWithFormat:@"开始抓取 %lu 首曲目 · %@ · 倍速 %@",
@@ -1020,9 +1373,17 @@
                              frame:NSMakeRect(18, 344, 460, 16) size:9 color:[NSColor tertiaryLabelColor]];
     [sheet addSubview:tip];
 
-    NSTextField *ripTitle = [self label:@"抓取" frame:NSMakeRect(18, 366, 200, 16)
+    NSTextField *ripTitle = [self label:@"抓取" frame:NSMakeRect(18, 366, 120, 16)
                                    size:11 weight:NSFontWeightSemibold color:[NSColor secondaryLabelColor]];
     [sheet addSubview:ripTitle];
+
+    NSButton *advanced = [[NSButton alloc] initWithFrame:NSMakeRect(250, 360, 110, 24)];
+    advanced.bezelStyle = NSBezelStyleRounded;
+    advanced.title = @"抓取参数…";
+    advanced.font = [NSFont systemFontOfSize:10];
+    advanced.target = self;
+    advanced.action = @selector(openAdvancedSettings:);
+    [sheet addSubview:advanced];
 
     NSTextField *patternLabel = [self label:@"文件名" frame:NSMakeRect(18, 394, 60, 16)
                                        size:10 weight:NSFontWeightRegular color:[NSColor secondaryLabelColor]];

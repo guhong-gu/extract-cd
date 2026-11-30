@@ -57,6 +57,24 @@ typedef NS_ENUM(NSInteger, CDTrackState) {
 - (NSArray<CDTrack *> *)audioTracks;
 @end
 
+@interface CDMetadata : NSObject
+@property (nonatomic, copy) NSString *album;
+@property (nonatomic, copy) NSString *artist;
+@property (nonatomic, copy) NSString *albumArtist;
+@property (nonatomic, copy) NSString *year;
+@property (nonatomic, copy) NSString *genre;
+@property (nonatomic, copy) NSString *composer;
+@property (nonatomic, copy) NSString *conductor;
+@property (nonatomic, copy) NSString *performer;
+@property (nonatomic, copy) NSString *label;
+@property (nonatomic, copy) NSString *copyright;
+@property (nonatomic, copy) NSString *isrc;
+@property (nonatomic, copy) NSString *upc;
+@property (nonatomic, copy) NSString *discNumber;
+@property (nonatomic, copy) NSString *lyrics;
+- (NSString *)albumArtistOrArtist;
+@end
+
 @interface CDDemoData : NSObject
 + (CDDisc *)disc;
 @end

@@ -77,7 +77,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.6.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.6.1"
     }
 
     init() {
@@ -406,7 +406,7 @@ final class AppModel: ObservableObject {
         let folder = report.tracks.first?.url.deletingLastPathComponent() ?? directory
         lastOutput = folder
         var quality = ""
-        if report.qualityMode == .secure {
+        if report.qualityMode == .secure && report.verifiedCount > 0 {
             quality = report.verifyFailures == 0 ? "，二次校验全部一致" : "，\(report.verifyFailures) 首校验不一致"
         }
         banner = Banner(kind: .success,

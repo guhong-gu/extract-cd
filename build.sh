@@ -157,7 +157,7 @@ build_x86_64() {
         -I"$ROOT/Sources/CSD" \
         -o "$app/Contents/MacOS/CDRipper" \
         "${LEGACY_SOURCES[@]}" "$BUILD/obj/cd_x86_64.o" \
-        -framework Cocoa -framework AudioToolbox -framework IOKit -framework QuartzCore
+        -framework Cocoa -framework AudioToolbox -framework IOKit -framework QuartzCore -framework ImageIO
 
     cp "$ROOT/Support/Info-Legacy.plist" "$app/Contents/Info.plist"
     cp "$ROOT/Support/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns" 2>/dev/null || true

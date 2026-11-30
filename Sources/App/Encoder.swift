@@ -27,6 +27,7 @@ struct RipReport {
     var album: String { metadata.album }
     var artist: String { metadata.artist }
     var verifyFailures: Int { tracks.filter { $0.verified == false }.count }
+    var verifiedCount: Int { tracks.filter { $0.verified != nil }.count }
     var readErrors: Int { tracks.reduce(0) { $0 + $1.c2Errors } }
     var totalRetries: Int { tracks.reduce(0) { $0 + $1.retries } }
 }
@@ -273,7 +274,11 @@ enum Encoder {
         lines.append("读取错误合计: \(report.readErrors)")
         lines.append("重读次数合计: \(report.totalRetries)")
         if report.qualityMode == .secure {
-            lines.append(report.verifyFailures == 0 ? "二次校验    : 全部一致" : "二次校验    : \(report.verifyFailures) 首不一致")
+            if report.verifiedCount == 0 {
+                lines.append("二次校验    : 未执行（该读取模式不校验）")
+            } else {
+                lines.append(report.verifyFailures == 0 ? "二次校验    : 全部一致" : "二次校验    : \(report.verifyFailures) 首不一致")
+            }
         } else {
             lines.append("二次校验    : 未启用（Burst 模式）")
         }

@@ -5,6 +5,10 @@
 @property (nonatomic, copy) NSString *releaseID;
 @property (nonatomic, copy) NSString *album;
 @property (nonatomic, copy) NSString *artist;
+@property (nonatomic, copy) NSString *year;
+@property (nonatomic, copy) NSString *genre;
+@property (nonatomic, copy) NSString *label;
+@property (nonatomic, copy) NSString *upc;
 @property (nonatomic, strong) NSDictionary<NSNumber *, NSString *> *trackTitles;
 @end
 

@@ -1,7 +1,7 @@
 #import "CDMusicBrainz.h"
 #import <CommonCrypto/CommonDigest.h>
 
-static NSString *const kCDMusicBrainzAgent = @"ExtractCDLegacy/1.6.0 (https://github.com/guhong-gu/extract-cd)";
+static NSString *const kCDMusicBrainzAgent = @"ExtractCDLegacy/1.6.1 (https://github.com/guhong-gu/extract-cd)";
 
 @interface CDMusicBrainzMatch ()
 @end
@@ -61,7 +61,7 @@ static NSString *const kCDMusicBrainzAgent = @"ExtractCDLegacy/1.6.0 (https://gi
     NSString *encoded = [discID stringByAddingPercentEncodingWithAllowedCharacters:
                          [NSCharacterSet URLPathAllowedCharacterSet]] ?: discID;
     NSString *urlString = [NSString stringWithFormat:
-        @"https://musicbrainz.org/ws/2/discid/%@?fmt=json&inc=recordings%%2Bartist-credits", encoded];
+        @"https://musicbrainz.org/ws/2/discid/%@?fmt=json&inc=recordings%%2Bartist-credits%%2Blabels%%2Bgenres", encoded];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]];
     [request setValue:kCDMusicBrainzAgent forHTTPHeaderField:@"User-Agent"];
     [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
@@ -130,6 +130,23 @@ static NSString *const kCDMusicBrainzAgent = @"ExtractCDLegacy/1.6.0 (https://gi
             artist = [NSMutableString stringWithString:(chosen[@"artist"] ?: @{})[@"name"] ?: @""];
         }
         match.artist = artist;
+        if ([chosen[@"date"] isKindOfClass:[NSString class]] && [chosen[@"date"] length] >= 4) {
+            match.year = [chosen[@"date"] substringToIndex:4];
+        }
+        NSArray *genres = chosen[@"genres"];
+        if ([genres isKindOfClass:[NSArray class]] && genres.count) {
+            match.genre = genres.firstObject[@"name"] ?: @"";
+        } else {
+            NSArray *tags = chosen[@"tags"];
+            if ([tags isKindOfClass:[NSArray class]] && tags.count) {
+                match.genre = tags.firstObject[@"name"] ?: @"";
+            }
+        }
+        NSArray *labels = chosen[@"label-info"];
+        if ([labels isKindOfClass:[NSArray class]] && labels.count) {
+            match.label = labels.firstObject[@"label"][@"name"] ?: @"";
+        }
+        match.upc = [chosen[@"barcode"] isKindOfClass:[NSString class]] ? chosen[@"barcode"] : @"";
 
         NSMutableDictionary *titles = [NSMutableDictionary dictionary];
         NSInteger fallback = 1;

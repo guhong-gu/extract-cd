@@ -18,12 +18,12 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.6.0-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.6.0-x86_64.dmg`（维护版：功能同 1.5.0，音频参数/标签/元数据编辑器移植中） | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.6.1-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.6.1-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
-因此 Intel 可以一直下探到 10.11。1.6.0 的新抓轨参数、标签与元数据编辑器目前只在 Apple Silicon 版提供，Intel 版为维护版（功能同 1.5.0），正在移植。
+因此 Intel 可以一直下探到 10.11；1.6.1 起两版的抓轨参数、标签、元数据编辑器与目录整理功能对齐（界面实现不同）。
 
 ## 功能
 
@@ -73,8 +73,8 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.6.0-arm64.dmg` |
-| Intel | `ExtractCD-1.6.0-x86_64.dmg`（维护版，功能同 1.5.0） |
+| Apple Silicon（M1–M4） | `ExtractCD-1.6.1-arm64.dmg` |
+| Intel | `ExtractCD-1.6.1-x86_64.dmg` |
 
 打开 DMG，把 `Extract CD.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
 窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。

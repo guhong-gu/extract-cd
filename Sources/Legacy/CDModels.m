@@ -109,3 +109,10 @@ NSString *CDSafeFileName(NSString *raw) {
     if (text.length > 90) text = [text substringToIndex:90];
     return text.length ? text : @"未命名";
 }
+
+@implementation CDMetadata
+- (NSString *)albumArtistOrArtist {
+    if (self.albumArtist.length) return self.albumArtist;
+    return self.artist ?: @"";
+}
+@end
