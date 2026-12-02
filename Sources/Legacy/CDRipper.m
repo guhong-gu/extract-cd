@@ -32,6 +32,7 @@ static BOOL CDID3WriteTags(NSString *path, NSDictionary<NSString *, NSString *> 
 
 - (void)startWithRequest:(CDRipRequest *)request delegate:(id<CDRipDelegate>)delegate {
     self.request = request;
+    if (self.request.securePasses < 2) self.request.securePasses = 2;
     self.delegate = delegate;
     self.artifacts = [NSMutableArray array];
     self.cancelled = NO;
@@ -408,9 +409,26 @@ static BOOL CDID3WriteTags(NSString *path, NSDictionary<NSString *, NSString *> 
         BOOL hasVerify = NO;
         BOOL verified = NO;
         if (request.qualityMode == CDQualityModeSecure) {
-            [self status:[NSString stringWithFormat:@"正在二次校验 %@", track.title]];
             hasVerify = YES;
-            verified = [self verifyTrack:track start:start frames:frames expected:sha1];
+            verified = YES;
+            NSInteger passes = MAX(2, MIN(4, request.securePasses));
+            for (NSInteger pass = 1; pass < passes; pass++) {
+                [self status:[NSString stringWithFormat:@"正在安全校验 %@（第 %ld/%ld 遍）",
+                              track.title, (long)pass + 1, (long)passes]];
+                if (![self verifyTrack:track start:start frames:frames expected:sha1]) {
+                    verified = NO;
+                    break;
+                }
+            }
+            if (!verified && request.secureStrict) {
+                [[NSFileManager defaultManager] removeItemAtURL:finalURL error:NULL];
+                [self trackState:track.number state:CDTrackStateFailed note:@"安全模式校验失败"];
+                [self log:[NSString stringWithFormat:@"%@ 安全模式无法取得一致读取，严格模式已删除输出", track.title]
+                     level:CDRipLogError];
+                allOK = NO;
+                [self overall:[self overallForIndex:index + 1 fraction:0 total:total]];
+                continue;
+            }
         }
 
         CDRipArtifact *artifact = [[CDRipArtifact alloc] init];

@@ -20,6 +20,8 @@ struct RipReport {
     let format: OutputFormat
     let settings: AudioSettings
     let qualityMode: RipQualityMode
+    let securePasses: Int
+    let secureStrict: Bool
     let startedAt: Date
     let finishedAt: Date
     let tracks: [TrackArtifact]
@@ -277,15 +279,16 @@ enum Encoder {
         lines.append("读取错误合计: \(report.readErrors)")
         lines.append("重读次数合计: \(report.totalRetries)")
         if report.qualityMode == .secure {
+            lines.append("安全读取    : 基准 1 遍 + 复读 \(max(0, report.securePasses - 1)) 遍\(report.secureStrict ? "（严格）" : "")")
             if report.verifiedCount == 0 {
-                lines.append("二次校验    : 未执行（该读取模式不校验）")
+                lines.append("安全校验    : 未执行（该读取模式不校验）")
             } else {
-                lines.append(report.verifyFailures == 0 ? "二次校验    : 全部一致" : "二次校验    : \(report.verifyFailures) 首不一致")
+                lines.append(report.verifyFailures == 0 ? "安全校验    : 全部一致" : "安全校验    : \(report.verifyFailures) 首不一致")
             }
         } else {
-            lines.append("二次校验    : 未启用（Burst 模式）")
+            lines.append("安全校验    : 未启用（Burst 模式）")
         }
-        lines.append("C2 错误     : 驱动未提供 C2 指针，已用重读与二次校验替代")
+        lines.append("C2 错误     : 驱动未提供 C2 指针，已用逐块/逐扇区重读替代")
         lines.append("AccurateRip : 未启用（需要 AccurateRip 数据库协议）")
         lines.append("")
         lines.append(failures == 0

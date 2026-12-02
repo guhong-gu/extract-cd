@@ -277,6 +277,22 @@ struct SettingsView: View {
                 .labelsHidden()
                 .frame(width: 240)
             }
+            if model.qualityMode == .secure {
+                settingRow("校验读取遍数") {
+                    Picker("", selection: $model.securePasses) {
+                        ForEach([2, 3, 4], id: \.self) { count in
+                            Text("\(count) 遍").tag(count)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 90)
+                }
+                toggleRow("严格模式（校验失败中止该轨）", $model.secureStrict)
+                Text("第一遍作为基准，后续整轨复读；不一致的块会逐块、逐扇区重读。严格模式下无法取得一致读取的曲目不会写出。")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(Theme.tertiaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             settingRow("目录结构") {
                 Picker("", selection: $model.outputLayout) {
                     ForEach(OutputLayout.allCases) { option in

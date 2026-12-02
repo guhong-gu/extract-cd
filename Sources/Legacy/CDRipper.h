@@ -85,6 +85,8 @@ typedef NS_ENUM(NSInteger, CDRipLogLevel) {
 @property (nonatomic) BOOL normalize;
 @property (nonatomic) BOOL keepRawWAV;
 @property (nonatomic) CDQualityMode qualityMode;
+@property (nonatomic) NSInteger securePasses;
+@property (nonatomic) BOOL secureStrict;
 @property (nonatomic) CDOutputLayout outputLayout;
 @property (nonatomic) CDExistingPolicy existingPolicy;
 @property (nonatomic) BOOL writeTags;

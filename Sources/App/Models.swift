@@ -285,7 +285,7 @@ enum RipQualityMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .secure: return "Secure（二次读取校验）"
+        case .secure: return "Secure（EAC 式多重校验）"
         case .burst: return "Burst（快速单次读取）"
         }
     }

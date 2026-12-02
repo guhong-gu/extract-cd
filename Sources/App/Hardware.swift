@@ -34,7 +34,12 @@ struct AudioChunk {
 
 // MARK: - 直接访问光驱
 
-final class CDHardware {
+protocol AudioReadDevice {
+    func readAudio(lba: Int, sectors: Int) throws -> AudioChunk
+    func setSpeed(multiple: Int) throws
+}
+
+final class CDHardware: AudioReadDevice {
     private(set) var opened = false
 
     static func drives() -> [Drive] {

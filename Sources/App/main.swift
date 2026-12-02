@@ -10,6 +10,7 @@ struct LaunchOptions {
     var appearance: String? = nil
     var selfTestPath: String? = nil
     var selfTestVolume = false
+    var selfTestSecure = false
     var hardwareTest = false
     var tocTest = false
     var versionTest = false
@@ -90,6 +91,8 @@ func parseArguments(_ arguments: [String]) -> LaunchOptions {
                 options.selfTestVolume = true
                 index += 1
             }
+        case "--selftest-secure":
+            options.selfTestSecure = true
         default:
             break
         }
@@ -215,6 +218,111 @@ enum TOCSelfTest {
     }
 }
 
+// MARK: - Secure 读取自检（模拟设备）
+
+final class SecureMockDevice: AudioReadDevice {
+    var calls = 0
+    var corruptFirst = false
+    var alwaysCorrupt = false
+
+    func readAudio(lba: Int, sectors: Int) throws -> AudioChunk {
+        calls += 1
+        var data = [UInt8](repeating: 0, count: sectors * Int(CD_SECTOR_RAW))
+        for sector in 0..<sectors {
+            for index in 0..<Int(CD_SECTOR_RAW) {
+                data[sector * Int(CD_SECTOR_RAW) + index] =
+                    UInt8((index * 17 + sector * 31 + lba * 13) & 0xFF)
+            }
+        }
+        if alwaysCorrupt || (corruptFirst && calls == 1) {
+            data[0] ^= 0x5A
+            data[1176] ^= 0x33
+        }
+        return AudioChunk(data: data, sectorStride: Int(CD_SECTOR_RAW),
+                          c2Enabled: false, badSectors: 0,
+                          badMap: [UInt8](repeating: 0, count: sectors))
+    }
+
+    func setSpeed(multiple: Int) throws {}
+}
+
+enum SecureSelfTest {
+    static func run(directory: String) -> Int32 {
+        let output = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let track = Track(number: 1, title: "Secure Test", startLBA: 0, frames: 2, isAudio: true)
+        let disc = Disc(name: "Secure Test", mountPath: nil, deviceBSD: nil,
+                        tracks: [track], source: .demo)
+        let plan = RipPlan(disc: disc, tracks: [track], album: "Secure Test", artist: "",
+                           outputDirectory: output, format: .wav, speedMultiple: 0,
+                           engine: .direct, drive: nil, driveName: "Mock",
+                           mount: nil, makeCue: false, makeLog: false, isDemo: false,
+                           fileNamePattern: "%n", readOffset: 0,
+                           metadata: DiscMetadata(album: "Secure Test", artist: ""),
+                           audio: AudioSettings(), qualityMode: .secure,
+                           securePasses: 2, secureStrict: false,
+                           outputLayout: .flat, existingPolicy: .uniquify,
+                           writeTags: false, embedCover: false, coverData: nil)
+        let runner = RipRunner(plan: plan, emit: { _ in })
+
+        let clean = SecureMockDevice()
+        guard let chunk = try? clean.readAudio(lba: 0, sectors: 2) else {
+            print("SECURE TEST FAILED: mock read")
+            return 1
+        }
+        let reference = Data(RipRunner.pcmBytes(from: chunk))
+
+        var failures = 0
+        var semaphore = DispatchSemaphore(value: 0)
+
+        let stable = SecureMockDevice()
+        Task {
+            let result = await runner.secureVerify(reference: reference, hardware: stable,
+                                                   source: track, track: track, index: 0, total: 1,
+                                                   pass1FailedSectors: 0, throttleBytesPerSecond: 0)
+            if !result.verified || result.unverifiedSectors != 0 {
+                print("SECURE TEST FAILED: stable device -> \(result.verified) / \(result.unverifiedSectors)")
+                failures += 1
+            }
+            semaphore.signal()
+        }
+        semaphore.wait()
+
+        semaphore = DispatchSemaphore(value: 0)
+        let flaky = SecureMockDevice()
+        flaky.corruptFirst = true
+        Task {
+            let result = await runner.secureVerify(reference: reference, hardware: flaky,
+                                                   source: track, track: track, index: 0, total: 1,
+                                                   pass1FailedSectors: 0, throttleBytesPerSecond: 0)
+            if !result.verified || result.retries == 0 {
+                print("SECURE TEST FAILED: flaky device -> \(result.verified), retries \(result.retries)")
+                failures += 1
+            }
+            semaphore.signal()
+        }
+        semaphore.wait()
+
+        semaphore = DispatchSemaphore(value: 0)
+        let broken = SecureMockDevice()
+        broken.alwaysCorrupt = true
+        Task {
+            let result = await runner.secureVerify(reference: reference, hardware: broken,
+                                                   source: track, track: track, index: 0, total: 1,
+                                                   pass1FailedSectors: 0, throttleBytesPerSecond: 0)
+            if result.verified || result.unverifiedSectors == 0 {
+                print("SECURE TEST FAILED: broken device -> \(result.verified) / \(result.unverifiedSectors)")
+                failures += 1
+            }
+            semaphore.signal()
+        }
+        semaphore.wait()
+
+        print(failures == 0 ? "SECURE TEST OK" : "SECURE TEST FAILED (\(failures))")
+        return failures == 0 ? 0 : 1
+    }
+}
+
 // MARK: - 自检（不需要真实光驱）
 
 enum SelfTest {
@@ -274,6 +382,8 @@ enum SelfTest {
                            metadata: DiscMetadata(album: "Self Test Album", artist: "CD Ripper"),
                            audio: AudioSettings(),
                            qualityMode: .burst,
+                           securePasses: 2,
+                           secureStrict: true,
                            outputLayout: .flat,
                            existingPolicy: .uniquify,
                            writeTags: true,
@@ -627,6 +737,11 @@ if launchOptions.mbTest {
 if launchOptions.hardwareTest {
     HardwareDiagnostics.run { line in print(line) }
     exit(0)
+}
+
+if launchOptions.selfTestSecure {
+    let path = launchOptions.selfTestPath ?? NSTemporaryDirectory() + "/extractcd-secure-test"
+    exit(SecureSelfTest.run(directory: path))
 }
 
 if let path = launchOptions.selfTestPath {

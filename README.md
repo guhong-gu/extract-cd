@@ -13,7 +13,7 @@
 
 ![界面预览](docs/ui-light.png)
 
-> 1.7.0 起采用 Apple Music 风格界面；Intel / AppKit 版保留原生控件，并同步红色强调色。
+> 1.7.0 起采用 Apple Music 风格界面；1.8.0 起 Secure 升级为 EAC 式多重读取校验。Intel / AppKit 版保留原生控件，并同步红色强调色。
 
 ---
 
@@ -21,12 +21,12 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.7.0-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.7.0-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.8.0-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.8.0-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
-因此 Intel 可以一直下探到 10.11；1.7.0 起两版的抓轨参数、标签、元数据编辑器与目录整理功能对齐（界面实现不同）。
+因此 Intel 可以一直下探到 10.11；1.7.0 起两版的抓轨参数、标签、元数据编辑器与目录整理功能对齐；1.8.0 起 Secure 安全校验同步升级（界面实现不同）。
 
 ## 功能
 
@@ -39,8 +39,13 @@
 - **可调倍速**：1× / 2× / 4× / 8× / 16× / 24× / 32× / 48× / 最大。
   - 直读模式下通过 ioctl 设置光驱真实转速；若光驱拒绝该命令，自动退回“传输限速”，行为一致。
   - 卷模式下以传输限速实现（约 `倍速 × 176 KB/s`），同样能明显降低读盘噪音与速度。
-- **Secure / Burst 两种质量模式**：Secure 会在编码前二次读取整轨并比较 PCM SHA1；
-  两种模式都有块级重试、补静音、CRC32 与质量报告；C2 / AccurateRip 目前未启用（见限制）。
+- **Secure / Burst 两种质量模式**
+  - Secure 采用 EAC 式安全读取：第一遍作为基准，之后整轨复读；不一致的块逐块重读，
+    仍不一致再逐扇区重读，只有全部扇区一致才算通过。
+  - 可选择 2 / 3 / 4 遍读取；严格模式下无法取得一致读取的曲目不会写出，避免“看起来成功”的坏轨。
+  - Secure 会自动优先直读光驱；卷读取无法做扇区级校验，遇到卷读取会明确警告（严格模式直接拒绝）。
+  - Burst 为快速单次读取；两种模式都有块级重试、CRC32/SHA1 与质量报告。
+  - C2 / AccurateRip 目前未启用（见限制）。
 - **抓取参数**：采样率（44.1 / 48 / 96 kHz）、位深（16 / 24 bit）、声道（源 / 单声道 / 立体声）、
   AAC 码率、峰值归一化、保留原始 WAV、读写偏移校正。
 - **多种输出格式**（全部使用 macOS 原生 `afconvert` 编码器，无需安装 ffmpeg）
@@ -50,7 +55,7 @@
     碟片编号、歌词；可从 MusicBrainz 一次填入。
   - FLAC 写入 Vorbis Comment 标签并可嵌入封面；CUE 与日志包含全部字段。
   - 可选按「艺术家 / 专辑」自动建目录；同名文件可跳过、覆盖或自动编号。
-- **质量报告**：每首 PCM SHA1 / CRC32 / 二次校验结果 / 重读次数，汇总写入 `.log`。
+- **质量报告**：每首 PCM SHA1 / CRC32 / 安全校验结果 / 重读次数 / 读取遍数，汇总写入 `.log`。
 - **自动更新**：在「设置」里可以开关自动检查更新；发现新版本可一键下载、替换并重启。
   更新只查询 GitHub Releases，不上传任何数据；会按芯片选择对应架构的 DMG。
 - **两套原生界面**：Apple Silicon 用 SwiftUI，Intel 用 Objective-C + AppKit（支持 macOS 10.11+）。
@@ -76,8 +81,8 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.7.0-arm64.dmg` |
-| Intel | `ExtractCD-1.7.0-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `ExtractCD-1.8.0-arm64.dmg` |
+| Intel | `ExtractCD-1.8.0-x86_64.dmg` |
 
 打开 DMG，把 `Extract CD.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
 窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。
@@ -118,15 +123,15 @@ Intel / AppKit 版（macOS 10.11+）：
 | 文件名模板 | ✅ `%n` 曲号、`%N` 序号、`%t` 标题、`%a` 艺术家、`%A` 专辑 |
 | 采样率 / 位深 / 声道 | ✅ 44.1/48/96 kHz、16/24 bit、单声道/立体声 |
 | 标签写入 | ✅ FLAC Vorbis Comment、AIFF/WAV ID3v2.3 + 封面；ALAC/AAC 暂只写 CUE/日志 |
-| 质量校验 | ✅ Secure 二次读取 SHA1 对比 + CRC32；❌ C2 / AccurateRip |
+| 质量校验 | ✅ Secure EAC 式多遍读取、逐块/逐扇区重读、SHA1/CRC32；❌ C2 / AccurateRip |
 | 目录结构 | ✅ 按艺术家/专辑建目录，跳过/覆盖/自动编号 |
 | AccurateRip 校验 | ⏳ 暂未实现（需要与 AccurateRip 数据库达成授权/协议） |
 | 预间隙 / HTOA / gap 检测 | ⏳ 暂未实现 |
 | MP3 / Ogg / WavPack / TTA 等编码器 | ⏳ 目前使用系统 `afconvert`：AIFF/WAV/FLAC/ALAC/AAC |
 | 批量转换、标签编辑、Cue 分割 | ⏳ 暂未实现 |
 
-> 1.5.0 中，元数据/偏移/文件名模板先在 Apple Silicon 版提供；Intel（AppKit）版当前版本为 1.5.0，
-> 功能与 1.3 相同，后续会跟进这三项。
+> 1.8.0 起，Apple Silicon 与 Intel 版的 Secure 都升级为多遍校验；Intel 版使用 2 遍读取，
+> 更细的逐块/逐扇区重读由 Apple Silicon 版提供。
 
 ## Spotlight 搜不到 App？
 
@@ -299,14 +304,14 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
 ## 已知限制
 
 - 只处理**音频 CD**（CD-DA）；纯数据 CD 会提示“这张光盘没有音频轨”。
-- 未实现 AccurateRip 校验、读取偏移校正（read offset）和 C2 逐字节错误位图；
-  直读路径通过 ioctl 读取，错误以重试和补静音处理，日志中会如实记录。
-- 曲目名优先使用 CD-Text（系统提供时），其次从挂载的音轨文件名推断；
-  没有接入 MusicBrainz 等在线元数据服务。
+- 未实现 **AccurateRip** 校验和 **C2 逐字节错误位图**；Secure 通过多遍读取、
+  逐块/逐扇区重读和 SHA1 对比替代，但无法保证“压盘级 bit-perfect”。
+- 不主动 flush 光驱缓存；部分光驱可能对同一坏块返回缓存数据。EAC 的 cache defeat/驱动特性数据库尚未接入。
+- 已经支持读取偏移校正、CD-Text、MusicBrainz/Cover Art Archive 元数据与封面。
 - Apple Silicon 最低 **macOS 11 Big Sur**（SwiftUI 版）；Intel 最低 **macOS 10.11 El Capitan**（AppKit 版）。
   macOS 10.10 及更早不再支持（当前 Xcode 工具链对 ARC 的最低部署目标限制）。
 - Intel 版使用 AppKit，界面细节与 ARM 版不完全一致（原生控件、无 SwiftUI 动画），功能一致。
-- 自动更新下载的是 GitHub Release 里的 zip；升级后 App 仍是 ad-hoc 签名。
+- 自动更新下载的是 GitHub Release 里对应架构的 DMG；升级后 App 仍是 ad-hoc 签名。
 - 部分把光驱设置为“忽略”的光盘不会出现在 Finder，但直读模式依然可用。
 
 ---
@@ -315,7 +320,7 @@ iconutil -c icns .build/AppIcon.iconset -o Support/AppIcon.icns
 
 欢迎提 [Issue](https://github.com/guhong-gu/extract-cd/issues) 反馈光驱型号、macOS 版本和诊断日志
 （菜单「文件 → 硬件诊断」）；也欢迎 Pull Request。
-提交前建议先跑一遍 `./build.sh`、`--toc-test` 和 `--selftest`。
+提交前建议先跑一遍 `./build.sh`、`--toc-test`、`--selftest` 和 `--selftest-secure`。
 
 ---
 

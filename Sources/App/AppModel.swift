@@ -62,6 +62,8 @@ final class AppModel: ObservableObject {
     @Published var readOffset: Int = 0
     @Published var audio = AudioSettings() { didSet { persist() } }
     @Published var qualityMode: RipQualityMode = .secure { didSet { persist() } }
+    @Published var securePasses: Int = 2 { didSet { persist() } }
+    @Published var secureStrict: Bool = false { didSet { persist() } }
     @Published var outputLayout: OutputLayout = .artistAlbum { didSet { persist() } }
     @Published var existingPolicy: ExistingFilePolicy = .uniquify { didSet { persist() } }
     @Published var writeTags: Bool = true { didSet { persist() } }
@@ -77,7 +79,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.7.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.8.0"
     }
 
     init() {
@@ -122,6 +124,8 @@ final class AppModel: ObservableObject {
         audio.normalize = defaults.bool(forKey: "normalize")
         audio.keepRawWAV = defaults.bool(forKey: "keepRawWAV")
         if let raw = defaults.string(forKey: "qualityMode"), let value = RipQualityMode(rawValue: raw) { qualityMode = value }
+        if defaults.object(forKey: "securePasses") != nil { securePasses = max(2, min(4, defaults.integer(forKey: "securePasses"))) }
+        if defaults.object(forKey: "secureStrict") != nil { secureStrict = defaults.bool(forKey: "secureStrict") }
         if let raw = defaults.string(forKey: "outputLayout"), let value = OutputLayout(rawValue: raw) { outputLayout = value }
         if let raw = defaults.string(forKey: "existingPolicy"), let value = ExistingFilePolicy(rawValue: raw) { existingPolicy = value }
         if defaults.object(forKey: "writeTags") != nil { writeTags = defaults.bool(forKey: "writeTags") }
@@ -369,6 +373,8 @@ final class AppModel: ObservableObject {
                            metadata: discMetadata,
                            audio: audio,
                            qualityMode: qualityMode,
+                           securePasses: securePasses,
+                           secureStrict: secureStrict,
                            outputLayout: outputLayout,
                            existingPolicy: existingPolicy,
                            writeTags: writeTags,
@@ -411,7 +417,7 @@ final class AppModel: ObservableObject {
         lastOutput = folder
         var quality = ""
         if report.qualityMode == .secure && report.verifiedCount > 0 {
-            quality = report.verifyFailures == 0 ? "，二次校验全部一致" : "，\(report.verifyFailures) 首校验不一致"
+            quality = report.verifyFailures == 0 ? "，安全模式校验全部一致" : "，\(report.verifyFailures) 首校验不一致"
         }
         banner = Banner(kind: .success,
                         text: "已完成 \(report.tracks.count) 首曲目（\(Fmt.bytes(total))）\(quality)，保存在 \(folder.lastPathComponent)")
@@ -620,6 +626,8 @@ final class AppModel: ObservableObject {
         defaults.set(audio.normalize, forKey: "normalize")
         defaults.set(audio.keepRawWAV, forKey: "keepRawWAV")
         defaults.set(qualityMode.rawValue, forKey: "qualityMode")
+        defaults.set(securePasses, forKey: "securePasses")
+        defaults.set(secureStrict, forKey: "secureStrict")
         defaults.set(outputLayout.rawValue, forKey: "outputLayout")
         defaults.set(existingPolicy.rawValue, forKey: "existingPolicy")
         defaults.set(writeTags, forKey: "writeTags")
