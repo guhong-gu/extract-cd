@@ -13,7 +13,7 @@
 
 ![界面预览](docs/ui-light.png)
 
-> 1.7.0 起采用 Apple Music 风格界面；1.8.0 起 Secure 升级为 EAC 式多重读取校验；1.9.0 新增抓轨时播放 CD。Intel / AppKit 版保留原生控件，并同步红色强调色。
+> 1.7.0 起采用 Apple Music 风格界面；1.8.0 起 Secure 升级为 EAC 式多重读取校验；1.9.1 新增独立 CD 播放模块。Intel / AppKit 版保留原生控件，并同步红色强调色。
 
 ---
 
@@ -21,12 +21,12 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.9.0-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.9.0-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.9.1-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.9.1-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
-因此 Intel 可以一直下探到 10.11；1.7.0 起两版的抓轨参数、标签、元数据编辑器与目录整理功能对齐；1.8.0 起 Secure 安全校验同步升级；1.9.0 的抓轨时播放为 Apple Silicon 版功能（界面实现不同）。
+因此 Intel 可以一直下探到 10.11；1.7.0 起两版的抓轨参数、标签、元数据编辑器与目录整理功能对齐；1.8.0 起 Secure 安全校验同步升级；1.9.1 的独立 CD 播放模块为 Apple Silicon 版功能（界面实现不同）。
 
 ## 功能
 
@@ -55,9 +55,10 @@
     碟片编号、歌词；可从 MusicBrainz 一次填入。
   - FLAC 写入 Vorbis Comment 标签并可嵌入封面；CUE 与日志包含全部字段。
   - 可选按「艺术家 / 专辑」自动建目录；同名文件可跳过、覆盖或自动编号。
-- **抓轨时播放 CD**：抓轨过程中把刚读到的 PCM 送入音频输出，可暂停/继续、调整音量。
-  - 直读模式边抓边播；卷读取模式播放挂载的 AIFF。
-  - 建议 1× 抓轨，高倍速下播放会随抓取进度提前结束。
+- **独立 CD 播放模块**：顶部栏音符按钮打开单独的播放窗口，不需要开始抓轨。
+  - 曲目列表、上一首/下一首、播放/暂停、进度拖动、音量。
+  - 播放 macOS 挂载的 cddafs 音轨；与抓轨模块解耦，可一边抓轨一边播放。
+  - 需要光盘已被系统挂载（Finder 中能看到音轨）；纯直读、未挂载的光盘暂不能播放。
   - Apple Silicon 版提供；Intel AppKit 版暂未接入。
 - **质量报告**：每首 PCM SHA1 / CRC32 / 安全校验结果 / 重读次数 / 读取遍数，汇总写入 `.log`。
 - **自动更新**：在「设置」里可以开关自动检查更新；发现新版本可一键下载、替换并重启。
@@ -85,8 +86,8 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.9.0-arm64.dmg` |
-| Intel | `ExtractCD-1.9.0-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `ExtractCD-1.9.1-arm64.dmg` |
+| Intel | `ExtractCD-1.9.1-x86_64.dmg` |
 
 打开 DMG，把 `Extract CD.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
 窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。

@@ -25,9 +25,6 @@ struct RipPlan {
     var qualityMode: RipQualityMode
     var securePasses: Int
     var secureStrict: Bool
-    var playWhileRipping: Bool
-    var playbackVolume: Double
-    var playback: CDPlaybackController?
     var outputLayout: OutputLayout
     var existingPolicy: ExistingFilePolicy
     var writeTags: Bool
@@ -62,10 +59,6 @@ final class RipRunner {
     private var speedLabel = "最大"
     private var resolvedRetries = 0
 
-    private var playbackEnabled: Bool {
-        plan.playWhileRipping && plan.speedMultiple == 1 && plan.playback != nil
-    }
-
     init(plan: RipPlan, emit: @escaping (RipUpdate) -> Void) {
         self.plan = plan
         self.emit = emit
@@ -83,14 +76,6 @@ final class RipRunner {
         defer { try? FileManager.default.removeItem(at: workDirectory) }
 
         emit(.status("正在准备…"))
-        if plan.playWhileRipping && plan.speedMultiple != 1 {
-            emit(.log(.warning, "抓轨时播放只在 1× 下开启；当前倍速下不播放，避免播放队列无限增长"))
-        }
-        if playbackEnabled, let playback = plan.playback {
-            playback.startSession(volume: plan.playbackVolume)
-            emit(.log(.info, "抓轨时播放已开启"))
-        }
-        defer { if playbackEnabled { plan.playback?.stop() } }
         let artifacts: [TrackArtifact]
 
         if plan.isDemo {
@@ -200,9 +185,6 @@ final class RipRunner {
 
             emit(.trackState(track.number, .working))
             emit(.status("正在复制 \(track.title)（\(index + 1)/\(total)）"))
-            if playbackEnabled, let playback = plan.playback {
-                playback.playFile(url: source, trackNumber: track.number)
-            }
             let temporary = workDirectory.appendingPathComponent(String(format: "track%02d.aiff", track.number))
 
             _ = try await copyThrottled(from: source, to: temporary, bytesPerSecond: throttle) { fraction in
@@ -375,9 +357,6 @@ final class RipRunner {
 
                         let pcm = Self.pcmBytes(from: chunk)
                         pcmData.append(contentsOf: pcm)
-                        if playbackEnabled, let playback = plan.playback {
-                            playback.enqueue(pcm: Data(pcm), trackNumber: track.number)
-                        }
 
                         position += count
                         chunkSize = min(32, chunkSize * 2)
@@ -792,9 +771,6 @@ final class RipRunner {
                 }
                 handle.write(data)
                 hasher.update(data: data)
-                if playbackEnabled, let playback = plan.playback {
-                    playback.enqueue(pcm: data, trackNumber: track.number)
-                }
                 written += count
                 let fraction = Double(written) / Double(frames)
                 emit(.trackProgress(track.number, fraction * 0.8))

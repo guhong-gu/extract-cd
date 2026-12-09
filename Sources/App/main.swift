@@ -11,7 +11,7 @@ struct LaunchOptions {
     var selfTestPath: String? = nil
     var selfTestVolume = false
     var selfTestSecure = false
-    var selfTestPlayback = false
+    var selfTestPlayer = false
     var hardwareTest = false
     var tocTest = false
     var versionTest = false
@@ -94,8 +94,8 @@ func parseArguments(_ arguments: [String]) -> LaunchOptions {
             }
         case "--selftest-secure":
             options.selfTestSecure = true
-        case "--selftest-playback":
-            options.selfTestPlayback = true
+        case "--selftest-player":
+            options.selfTestPlayer = true
         default:
             break
         }
@@ -221,35 +221,6 @@ enum TOCSelfTest {
     }
 }
 
-// MARK: - 播放引擎自检
-
-enum PlaybackSelfTest {
-    static func run() -> Int32 {
-        let playback = CDPlaybackController()
-        playback.startSession(volume: 0.05)
-        var pcm = Data(count: 44_100 * 4)
-        for index in stride(from: 0, to: pcm.count, by: 2) {
-            let sample = Int16(1200 * sin(Double(index) / 80.0))
-            var value = sample.littleEndian
-            withUnsafeBytes(of: &value) { pcm.replaceSubrange(index..<index + 2, with: $0) }
-        }
-        playback.enqueue(pcm: pcm, trackNumber: 1)
-        let deadline = Date().addingTimeInterval(1.0)
-        while Date() < deadline {
-            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
-        }
-        let error = playback.lastError
-        playback.stop()
-        RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
-        if let error {
-            print("PLAYBACK TEST FAILED: \(error)")
-            return 1
-        }
-        print("PLAYBACK TEST OK")
-        return 0
-    }
-}
-
 // MARK: - Secure 读取自检（模拟设备）
 
 final class SecureMockDevice: AudioReadDevice {
@@ -293,7 +264,6 @@ enum SecureSelfTest {
                            metadata: DiscMetadata(album: "Secure Test", artist: ""),
                            audio: AudioSettings(), qualityMode: .secure,
                            securePasses: 2, secureStrict: false,
-                           playWhileRipping: false, playbackVolume: 0, playback: nil,
                            outputLayout: .flat, existingPolicy: .uniquify,
                            writeTags: false, embedCover: false, coverData: nil)
         let runner = RipRunner(plan: plan, emit: { _ in })
@@ -353,6 +323,49 @@ enum SecureSelfTest {
 
         print(failures == 0 ? "SECURE TEST OK" : "SECURE TEST FAILED (\(failures))")
         return failures == 0 ? 0 : 1
+    }
+}
+
+// MARK: - 独立 CD 播放模块自检
+
+enum PlayerSelfTest {
+    static func run(directory: String) -> Int32 {
+        let root = URL(fileURLWithPath: directory, isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let wav = root.appendingPathComponent("player-test.wav")
+        let aiff = root.appendingPathComponent("player-test.aiff")
+        do {
+            try DemoData.writeTone(to: wav, seconds: 2, baseFrequency: 220)
+            try Encoder.transcode(source: wav, to: aiff, format: .aiff, audio: AudioSettings())
+            try? FileManager.default.removeItem(at: wav)
+        } catch {
+            print("PLAYER TEST SETUP FAILED: \(error.localizedDescription)")
+            return 2
+        }
+        var track = Track(number: 1, title: "Player Test", startLBA: 0, frames: 150, isAudio: true)
+        track.sourceURL = aiff
+        let disc = Disc(name: "Player Test", mountPath: root.path, deviceBSD: nil,
+                        tracks: [track], source: .mounted)
+        let player = CDPlayer()
+        player.load(disc: disc)
+        guard player.canPlay else {
+            print("PLAYER TEST FAILED: canPlay=false")
+            return 1
+        }
+        player.play(index: 0)
+        let deadline = Date().addingTimeInterval(0.8)
+        while Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
+        let playing = player.isPlaying
+        let error = player.errorMessage
+        player.stop()
+        if !playing || error != nil {
+            print("PLAYER TEST FAILED: playing=\(playing) error=\(error ?? "-")")
+            return 1
+        }
+        print("PLAYER TEST OK")
+        return 0
     }
 }
 
@@ -417,9 +430,6 @@ enum SelfTest {
                            qualityMode: .burst,
                            securePasses: 2,
                            secureStrict: true,
-                           playWhileRipping: false,
-                           playbackVolume: 0,
-                           playback: nil,
                            outputLayout: .flat,
                            existingPolicy: .uniquify,
                            writeTags: true,
@@ -775,8 +785,8 @@ if launchOptions.hardwareTest {
     exit(0)
 }
 
-if launchOptions.selfTestPlayback {
-    exit(PlaybackSelfTest.run())
+if launchOptions.selfTestPlayer {
+    exit(PlayerSelfTest.run(directory: launchOptions.selfTestPath ?? NSTemporaryDirectory() + "/extractcd-player-test"))
 }
 
 if launchOptions.selfTestSecure {

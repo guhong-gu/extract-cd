@@ -260,17 +260,6 @@ struct SettingsView: View {
 
             toggleRow("峰值归一化", $model.audio.normalize)
             toggleRow("保留原始 WAV", $model.audio.keepRawWAV)
-            toggleRow("抓轨时播放 CD（建议 1×）", $model.playWhileRipping)
-            if model.playWhileRipping {
-                settingRow("播放音量") {
-                    Slider(value: $model.playbackVolume, in: 0...1)
-                        .frame(width: 150)
-                    Text("\(Int((model.playbackVolume * 100).rounded()))%")
-                        .font(.system(size: 9.5, design: .monospaced))
-                        .foregroundColor(.secondary)
-                        .frame(width: 34, alignment: .trailing)
-                }
-            }
             toggleRow("写入标签（FLAC/AIFF/WAV）", $model.writeTags)
             toggleRow("嵌入专辑封面", $model.embedCover)
         }
