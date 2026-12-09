@@ -64,6 +64,11 @@ final class AppModel: ObservableObject {
     @Published var qualityMode: RipQualityMode = .secure { didSet { persist() } }
     @Published var securePasses: Int = 2 { didSet { persist() } }
     @Published var secureStrict: Bool = false { didSet { persist() } }
+    @Published var playWhileRipping: Bool = false { didSet { persist() } }
+    @Published var playbackVolume: Double = 0.7 {
+        didSet { playback.setVolume(playbackVolume); persist() }
+    }
+    let playback = CDPlaybackController()
     @Published var outputLayout: OutputLayout = .artistAlbum { didSet { persist() } }
     @Published var existingPolicy: ExistingFilePolicy = .uniquify { didSet { persist() } }
     @Published var writeTags: Bool = true { didSet { persist() } }
@@ -79,7 +84,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.8.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.9.0"
     }
 
     init() {
@@ -126,6 +131,8 @@ final class AppModel: ObservableObject {
         if let raw = defaults.string(forKey: "qualityMode"), let value = RipQualityMode(rawValue: raw) { qualityMode = value }
         if defaults.object(forKey: "securePasses") != nil { securePasses = max(2, min(4, defaults.integer(forKey: "securePasses"))) }
         if defaults.object(forKey: "secureStrict") != nil { secureStrict = defaults.bool(forKey: "secureStrict") }
+        if defaults.object(forKey: "playWhileRipping") != nil { playWhileRipping = defaults.bool(forKey: "playWhileRipping") }
+        if defaults.object(forKey: "playbackVolume") != nil { playbackVolume = defaults.double(forKey: "playbackVolume") }
         if let raw = defaults.string(forKey: "outputLayout"), let value = OutputLayout(rawValue: raw) { outputLayout = value }
         if let raw = defaults.string(forKey: "existingPolicy"), let value = ExistingFilePolicy(rawValue: raw) { existingPolicy = value }
         if defaults.object(forKey: "writeTags") != nil { writeTags = defaults.bool(forKey: "writeTags") }
@@ -375,6 +382,9 @@ final class AppModel: ObservableObject {
                            qualityMode: qualityMode,
                            securePasses: securePasses,
                            secureStrict: secureStrict,
+                           playWhileRipping: playWhileRipping,
+                           playbackVolume: playbackVolume,
+                           playback: playback,
                            outputLayout: outputLayout,
                            existingPolicy: existingPolicy,
                            writeTags: writeTags,
@@ -408,6 +418,7 @@ final class AppModel: ObservableObject {
     }
 
     private func finish(report: RipReport, directory: URL) {
+        playback.stop()
         isRipping = false
         overallProgress = 1
         statusText = "抓取完成"
@@ -426,6 +437,7 @@ final class AppModel: ObservableObject {
     }
 
     private func finishCancelled() {
+        playback.stop()
         isRipping = false
         statusText = "已取消"
         overallProgress = 0
@@ -434,6 +446,7 @@ final class AppModel: ObservableObject {
     }
 
     private func finishFailed(_ error: Error) {
+        playback.stop()
         isRipping = false
         statusText = "抓取失败"
         let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -628,6 +641,8 @@ final class AppModel: ObservableObject {
         defaults.set(qualityMode.rawValue, forKey: "qualityMode")
         defaults.set(securePasses, forKey: "securePasses")
         defaults.set(secureStrict, forKey: "secureStrict")
+        defaults.set(playWhileRipping, forKey: "playWhileRipping")
+        defaults.set(playbackVolume, forKey: "playbackVolume")
         defaults.set(outputLayout.rawValue, forKey: "outputLayout")
         defaults.set(existingPolicy.rawValue, forKey: "existingPolicy")
         defaults.set(writeTags, forKey: "writeTags")

@@ -390,6 +390,34 @@ private struct EmptyDiscView: View {
     }
 }
 
+// MARK: - 抓轨时播放
+
+private struct PlaybackControls: View {
+    @ObservedObject var playback: CDPlaybackController
+    @Binding var volume: Double
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Button {
+                playback.togglePlayback()
+            } label: {
+                Icon(playback.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(Theme.accent)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(Theme.accent.opacity(0.10)))
+            }
+            .buttonStyle(.plain)
+            .helpTip(playback.isPlaying ? "暂停 CD 播放" : "继续 CD 播放")
+
+            Slider(value: $volume, in: 0...1)
+                .frame(width: 54)
+                .helpTip("CD 播放音量")
+        }
+        .fixedSize()
+    }
+}
+
 // MARK: - 底部抓取栏
 
 private struct RipFooter: View {
@@ -429,6 +457,10 @@ private struct RipFooter: View {
                 }
             }
             .frame(maxWidth: .infinity)
+
+            if model.isRipping && model.playWhileRipping && model.speedMultiple == 1 {
+                PlaybackControls(playback: model.playback, volume: $model.playbackVolume)
+            }
 
             Menu {
                 ForEach(SpeedPreset.all) { preset in

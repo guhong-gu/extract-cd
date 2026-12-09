@@ -11,6 +11,7 @@ struct LaunchOptions {
     var selfTestPath: String? = nil
     var selfTestVolume = false
     var selfTestSecure = false
+    var selfTestPlayback = false
     var hardwareTest = false
     var tocTest = false
     var versionTest = false
@@ -93,6 +94,8 @@ func parseArguments(_ arguments: [String]) -> LaunchOptions {
             }
         case "--selftest-secure":
             options.selfTestSecure = true
+        case "--selftest-playback":
+            options.selfTestPlayback = true
         default:
             break
         }
@@ -218,6 +221,35 @@ enum TOCSelfTest {
     }
 }
 
+// MARK: - 播放引擎自检
+
+enum PlaybackSelfTest {
+    static func run() -> Int32 {
+        let playback = CDPlaybackController()
+        playback.startSession(volume: 0.05)
+        var pcm = Data(count: 44_100 * 4)
+        for index in stride(from: 0, to: pcm.count, by: 2) {
+            let sample = Int16(1200 * sin(Double(index) / 80.0))
+            var value = sample.littleEndian
+            withUnsafeBytes(of: &value) { pcm.replaceSubrange(index..<index + 2, with: $0) }
+        }
+        playback.enqueue(pcm: pcm, trackNumber: 1)
+        let deadline = Date().addingTimeInterval(1.0)
+        while Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
+        let error = playback.lastError
+        playback.stop()
+        RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
+        if let error {
+            print("PLAYBACK TEST FAILED: \(error)")
+            return 1
+        }
+        print("PLAYBACK TEST OK")
+        return 0
+    }
+}
+
 // MARK: - Secure 读取自检（模拟设备）
 
 final class SecureMockDevice: AudioReadDevice {
@@ -261,6 +293,7 @@ enum SecureSelfTest {
                            metadata: DiscMetadata(album: "Secure Test", artist: ""),
                            audio: AudioSettings(), qualityMode: .secure,
                            securePasses: 2, secureStrict: false,
+                           playWhileRipping: false, playbackVolume: 0, playback: nil,
                            outputLayout: .flat, existingPolicy: .uniquify,
                            writeTags: false, embedCover: false, coverData: nil)
         let runner = RipRunner(plan: plan, emit: { _ in })
@@ -384,6 +417,9 @@ enum SelfTest {
                            qualityMode: .burst,
                            securePasses: 2,
                            secureStrict: true,
+                           playWhileRipping: false,
+                           playbackVolume: 0,
+                           playback: nil,
                            outputLayout: .flat,
                            existingPolicy: .uniquify,
                            writeTags: true,
@@ -737,6 +773,10 @@ if launchOptions.mbTest {
 if launchOptions.hardwareTest {
     HardwareDiagnostics.run { line in print(line) }
     exit(0)
+}
+
+if launchOptions.selfTestPlayback {
+    exit(PlaybackSelfTest.run())
 }
 
 if launchOptions.selfTestSecure {

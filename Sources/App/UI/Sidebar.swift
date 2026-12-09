@@ -213,6 +213,17 @@ struct SidebarView: View {
                     .toggleStyle(RedCheckboxStyle())
                         .font(.system(size: 11.5))
                     .disabled(model.isRipping)
+                Toggle("抓轨时播放 CD", isOn: $model.playWhileRipping)
+                    .toggleStyle(RedCheckboxStyle())
+                    .font(.system(size: 11.5))
+                    .disabled(model.isRipping)
+                    .helpTip("仅在 1× 抓轨时播放；高倍速下不启用播放")
+                if model.playWhileRipping && model.speedMultiple != 1 {
+                    Text("播放仅在 1× 抓轨时生效，请把倍速设为 1×。")
+                        .font(.system(size: 9.5))
+                        .foregroundColor(Theme.tertiaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
