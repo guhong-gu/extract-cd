@@ -59,6 +59,7 @@
 - (instancetype)initWithOptions:(NSDictionary *)options;
 - (void)showWindow;
 - (void)loadDemoDisc;
+- (void)showPlayerWindow:(id)sender;
 - (void)refreshDrivesAndDisc:(BOOL)force;
 - (void)openSettings:(id)sender;
 - (void)checkForUpdates:(id)sender;

@@ -1,4 +1,5 @@
 #import "CDMainController.h"
+#import "CDPlayerWindowController.h"
 #import "CDScanner.h"
 #import "CDMusicBrainz.h"
 #import <QuartzCore/QuartzCore.h>
@@ -24,6 +25,7 @@
 @property (nonatomic, strong) NSButton *startButton;
 @property (nonatomic, strong) NSButton *cancelButton;
 @property (nonatomic, strong) NSButton *ejectButton;
+@property (nonatomic, strong) NSButton *playerButton;
 @property (nonatomic, strong) NSButton *updateButton;
 @property (nonatomic, strong) NSTextField *outputLabel;
 @property (nonatomic, strong) NSTextField *statusLabel;
@@ -36,6 +38,8 @@
 @property (nonatomic, strong) NSButton *logToggle;
 @property (nonatomic, strong) NSTimer *pollTimer;
 @property (nonatomic, strong) CDRipper *ripper;
+@property (nonatomic, strong) CDPlayer *player;
+@property (nonatomic, strong) CDPlayerWindowController *playerWindowController;
 @property (nonatomic, copy) NSString *discSignature;
 @property (nonatomic) BOOL logVisible;
 @property (nonatomic, strong) NSView *settingsView;
@@ -83,6 +87,7 @@
 
     _drives = [NSMutableArray array];
     _selectedTracks = [NSMutableSet set];
+    _player = [[CDPlayer alloc] init];
     _updates = [[CDUpdateManager alloc] init];
     _updates.delegate = self;
 
@@ -151,6 +156,9 @@
     [topBar addSubview:refresh];
     self.logToggle = [self toolButton:@"≡" frame:NSMakeRect(712, 16, 32, 26) action:@selector(toggleLog:)];
     [topBar addSubview:self.logToggle];
+    self.playerButton = [self toolButton:@"♪" frame:NSMakeRect(748, 16, 32, 26) action:@selector(showPlayerWindow:)];
+    self.playerButton.toolTip = @"打开 CD 播放";
+    [topBar addSubview:self.playerButton];
     NSButton *settings = [self toolButton:@"⚙︎" frame:NSMakeRect(966, 16, 32, 26) action:@selector(openSettings:)];
     settings.autoresizingMask = NSViewMinXMargin;
     [topBar addSubview:settings];
@@ -471,6 +479,7 @@
     if (self.disc && self.disc.source == CDDiscSourceDemo) {
         self.disc = nil;
         self.discSignature = nil;
+        [self.player loadDisc:nil];
     }
     [self refreshDrivesAndDisc:YES];
 }
@@ -508,6 +517,7 @@
         if (![signature isEqualToString:self.discSignature ?: @""] || force) {
             self.discSignature = signature;
             self.disc = disc;
+            [self.player loadDisc:disc];
             self.albumField.stringValue = [disc.name isEqualToString:@"音频 CD"] ? @"" : disc.name;
             self.artistField.stringValue = @"";
             self.metadata = [[CDMetadata alloc] init];
@@ -528,6 +538,7 @@
         self.disc = nil;
         self.discSignature = nil;
         [self.selectedTracks removeAllObjects];
+        [self.player loadDisc:nil];
         [self updateDiscHeader];
         [self.table reloadData];
         self.statusLabel.stringValue = @"等待光盘…";
@@ -668,6 +679,7 @@
     if (field.tag < 0 || field.tag >= (NSInteger)self.disc.tracks.count) return;
     CDTrack *track = self.disc.tracks[field.tag];
     track.title = field.stringValue;
+    [self.playerWindowController reloadTracks];
 }
 
 #pragma mark - 设置变更
@@ -745,6 +757,8 @@
         NSBeep();
         return;
     }
+    // 先停掉播放，放开对 cddafs 音轨文件的占用，光盘才能顺利弹出
+    [self.player loadDisc:nil];
     NSTask *task = [[NSTask alloc] init];
     task.launchPath = @"/usr/sbin/diskutil";
     task.arguments = @[@"eject", bsd];
@@ -759,6 +773,23 @@
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{ [self refreshDrivesAndDisc:YES]; });
+}
+
+#pragma mark - CD 播放
+
+// 播放窗口只建一次；关掉窗口不会停止播放，再点顶部音符按钮可以重新打开
+- (void)showPlayerWindow:(id)sender {
+    if (!self.playerWindowController) {
+        self.playerWindowController = [[CDPlayerWindowController alloc] initWithPlayer:self.player];
+        self.playerWindowController.coverImage = self.coverImage;
+    }
+    [self.playerWindowController showWindow:sender];
+}
+
+// 封面同时显示在侧栏和 CD 播放窗口
+- (void)setCoverImage:(NSImage *)coverImage {
+    _coverImage = coverImage;
+    self.playerWindowController.coverImage = coverImage;
 }
 
 #pragma mark - 元数据
@@ -798,6 +829,7 @@
                 if (title.length) track.title = title;
             }
             [self.table reloadData];
+            [self.playerWindowController reloadTracks];
             [self updateDiscHeader];
             self.metadataStatusLabel.stringValue = [NSString stringWithFormat:@"已匹配：%@", match.album];
             [self logLine:[NSString stringWithFormat:@"MusicBrainz 匹配成功：%@ — %@",
@@ -1267,6 +1299,7 @@
     CDDisc *disc = [CDDemoData disc];
     self.disc = disc;
     self.discSignature = disc.signature;
+    [self.player loadDisc:disc];
     self.albumField.stringValue = disc.name;
     self.artistField.stringValue = @"CD Ripper Demo";
     [self.selectedTracks removeAllObjects];

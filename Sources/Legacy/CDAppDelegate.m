@@ -13,6 +13,12 @@
     return YES;
 }
 
+// 主窗口关掉后 CD 播放窗口可能还开着；这时点 Dock 图标要把主窗口找回来
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
+    [(CDMainController *)self.controller showWindow];
+    return NO;
+}
+
 - (void)installMenu {
     NSMenu *mainMenu = [[NSMenu alloc] init];
 

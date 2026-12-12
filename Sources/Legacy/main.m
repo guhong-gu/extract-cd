@@ -1,6 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import "CDAppDelegate.h"
 #import "CDMainController.h"
+#import "CDPlayerWindowController.h"
 #import "CDScanner.h"
 #import "CDRipper.h"
 #import "CDUpdateManager.h"
@@ -16,8 +17,12 @@ static NSMutableDictionary *CDParseArguments(NSArray<NSString *> *arguments) {
             options[@"probe"] = @YES;
         } else if ([arg isEqualToString:@"--snapshot"] && i + 1 < arguments.count) {
             options[@"snapshot"] = arguments[++i];
+        } else if ([arg isEqualToString:@"--snapshot-player"] && i + 1 < arguments.count) {
+            options[@"snapshotPlayer"] = arguments[++i];
         } else if ([arg isEqualToString:@"--selftest"] && i + 1 < arguments.count) {
             options[@"selftest"] = arguments[++i];
+        } else if ([arg isEqualToString:@"--selftest-player"] && i + 1 < arguments.count) {
+            options[@"selftestPlayer"] = arguments[++i];
         } else if ([arg isEqualToString:@"--format"] && i + 1 < arguments.count) {
             options[@"format"] = arguments[++i];
         } else if ([arg isEqualToString:@"--check-update"]) {
@@ -223,6 +228,192 @@ static int CDRunCheckUpdate(NSDictionary *options) {
     return [manager.status hasPrefix:@"检查更新失败"] ? 1 : 0;
 }
 
+#pragma mark - CD 播放模块自检 / 快照
+
+// 生成一段测试音（16 bit 立体声 44.1 kHz）并转成 AIFF——cddafs 暴露给系统的就是 AIFF；成功返回 nil
+static NSString *CDWriteTestTone(NSString *path, double seconds, double frequency) {
+    NSString *wavPath = [path stringByAppendingString:@".wav"];
+    NSInteger frames = (NSInteger)(seconds * 44100.0);
+    uint32_t riffSize = (uint32_t)(frames * 4 + 36), fmtSize = 16, sampleRate = 44100, byteRate = 176400;
+    uint32_t dataSize = (uint32_t)(frames * 4);
+    uint16_t audioFormat = 1, channels = 2, blockAlign = 4, bits = 16;
+    NSMutableData *wav = [NSMutableData dataWithCapacity:(NSUInteger)dataSize + 44];
+    [wav appendBytes:"RIFF" length:4];
+    [wav appendBytes:&riffSize length:4];
+    [wav appendBytes:"WAVEfmt " length:8];
+    [wav appendBytes:&fmtSize length:4];
+    [wav appendBytes:&audioFormat length:2];
+    [wav appendBytes:&channels length:2];
+    [wav appendBytes:&sampleRate length:4];
+    [wav appendBytes:&byteRate length:4];
+    [wav appendBytes:&blockAlign length:2];
+    [wav appendBytes:&bits length:2];
+    [wav appendBytes:"data" length:4];
+    [wav appendBytes:&dataSize length:4];
+    for (NSInteger i = 0; i < frames; i++) {
+        double t = (double)i / 44100.0;
+        double env = MIN(1.0, t / 0.05) * MIN(1.0, (seconds - t) / 0.05);
+        int16_t sample = (int16_t)(0.2 * env * sin(2 * M_PI * frequency * t) * 32767);
+        int16_t pair[2] = { sample, sample };
+        [wav appendBytes:pair length:sizeof(pair)];
+    }
+    if (![wav writeToFile:wavPath options:NSDataWritingAtomic error:NULL]) return @"无法写入测试音";
+
+    NSTask *task = [[NSTask alloc] init];
+    task.launchPath = @"/usr/bin/afconvert";
+    task.arguments = @[@"-f", @"AIFF", @"-d", @"BEI16", wavPath, path];
+    NSPipe *pipe = [NSPipe pipe];
+    task.standardOutput = pipe;
+    task.standardError = pipe;
+    @try { [task launch]; }
+    @catch (NSException *exception) { return @"无法启动 afconvert"; }
+    [pipe.fileHandleForReading readDataToEndOfFile];
+    [task waitUntilExit];
+    [[NSFileManager defaultManager] removeItemAtPath:wavPath error:NULL];
+    return task.terminationStatus == 0 ? nil : @"afconvert 转换 AIFF 失败";
+}
+
+// 用测试音拼一张「已挂载」的假 CD：每轨一个 2 秒的 AIFF，sourceURL 指向它
+static CDDisc *CDMakeTestDisc(NSString *directory, NSInteger count, NSString **failure) {
+    NSArray<NSString *> *titles = @[@"Opening Lines", @"Neon Harbour", @"Slow Motion", @"Paper Planes",
+                                    @"Midnight Drive", @"Velvet Room", @"Ocean Floor", @"Afterglow",
+                                    @"Static Bloom", @"Homecoming", @"Last Train", @"Outro"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:directory
+                              withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSMutableArray<CDTrack *> *tracks = [NSMutableArray array];
+    double total = 0;
+    for (NSInteger i = 0; i < count; i++) {
+        NSString *path = [directory stringByAppendingPathComponent:
+                          [NSString stringWithFormat:@"Track %02ld.aiff", (long)i + 1]];
+        NSString *error = CDWriteTestTone(path, 2.0, 220.0 + (double)i * 30.0);
+        if (error) {
+            if (failure) *failure = error;
+            return nil;
+        }
+        CDTrack *track = [[CDTrack alloc] init];
+        track.number = i + 1;
+        track.title = titles[i % (NSInteger)titles.count];
+        track.frames = 150;
+        track.isAudio = YES;
+        track.sourceURL = [NSURL fileURLWithPath:path];
+        total += track.duration;
+        [tracks addObject:track];
+    }
+    CDDisc *disc = [[CDDisc alloc] init];
+    disc.name = @"The Demo Sessions";
+    disc.mountPath = directory;
+    disc.tracks = tracks;
+    disc.source = CDDiscSourceMounted;
+    disc.totalDuration = total;
+    return disc;
+}
+
+// 非正方形的测试封面：能看出窗口里是不是按比例裁切填满
+static NSImage *CDTestCover(void) {
+    return [NSImage imageWithSize:NSMakeSize(400, 200) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        NSGradient *gradient = [[NSGradient alloc]
+            initWithStartingColor:[NSColor colorWithRed:0.16 green:0.18 blue:0.21 alpha:1.0]
+                      endingColor:[NSColor colorWithRed:0.760 green:0.075 blue:0.180 alpha:1.0]];
+        [gradient drawInRect:rect angle:-60];
+        [[[NSColor whiteColor] colorWithAlphaComponent:0.7] setStroke];
+        NSBezierPath *border = [NSBezierPath bezierPathWithRect:NSInsetRect(rect, 3, 3)];
+        border.lineWidth = 6;
+        [border stroke];
+        [[[NSColor whiteColor] colorWithAlphaComponent:0.25] setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(NSMidX(rect) - 70, NSMidY(rect) - 70, 140, 140)] fill];
+        return YES;
+    }];
+}
+
+static void CDPlayerCheck(NSInteger *failed, BOOL ok, NSString *name) {
+    if (ok) return;
+    printf("PLAYER TEST FAILED: %s\n", name.UTF8String);
+    (*failed)++;
+}
+
+static int CDRunPlayerTest(NSString *directory) {
+    NSString *failure = nil;
+    CDDisc *disc = CDMakeTestDisc(directory, 2, &failure);
+    if (!disc) {
+        printf("PLAYER TEST SETUP FAILED: %s\n", failure.UTF8String);
+        return 2;
+    }
+
+    CDPlayer *player = [[CDPlayer alloc] init];
+    player.volume = 0;   // 自检不出声
+    [player loadDisc:disc];
+    if (!player.canPlay || player.currentIndex != NSNotFound) {
+        printf("PLAYER TEST FAILED: canPlay=%d index=%ld\n", player.canPlay, (long)player.currentIndex);
+        return 1;
+    }
+
+    NSInteger failed = 0;
+
+    // 播放第一首，进度应前进
+    CDPlayerCheck(&failed, [player playTrackAtIndex:0], @"play(0) 返回 NO");
+    CDRunLoopUntil(^BOOL { return player.currentTime > 0.5; }, 4);
+    CDPlayerCheck(&failed, player.isPlaying && !player.isPaused && player.currentIndex == 0 &&
+                  player.currentTime > 0.5 && player.errorMessage == nil,
+                  [NSString stringWithFormat:@"播放中状态异常 playing=%d paused=%d index=%ld time=%.2f error=%s",
+                   player.isPlaying, player.isPaused, (long)player.currentIndex, player.currentTime,
+                   player.errorMessage.UTF8String ?: "-"]);
+    CDPlayerCheck(&failed, fabs(player.duration - 2.0) < 0.15,
+                  [NSString stringWithFormat:@"时长与测试音不符 duration=%.2f", player.duration]);
+
+    // 暂停后进度应停住
+    [player pause];
+    NSTimeInterval pausedAt = player.currentTime;
+    CDRunLoopUntil(^BOOL { return NO; }, 0.6);
+    CDPlayerCheck(&failed, player.isPaused && !player.isPlaying && fabs(player.currentTime - pausedAt) < 0.12,
+                  [NSString stringWithFormat:@"暂停后状态异常 paused=%d time=%.2f→%.2f",
+                   player.isPaused, pausedAt, player.currentTime]);
+
+    // 继续播放
+    [player resume];
+    CDRunLoopUntil(^BOOL { return player.currentTime > pausedAt + 0.5; }, 4);
+    CDPlayerCheck(&failed, player.isPlaying && player.currentTime > pausedAt + 0.5, @"继续播放后进度没有前进");
+
+    // 拖动进度
+    [player seekToFraction:0.5];
+    CDPlayerCheck(&failed, fabs(player.currentTime - player.duration * 0.5) < 0.2, @"拖动进度后位置不对");
+    CDPlayerCheck(&failed, player.currentIndex == 0 && player.isPlaying, @"拖动进度不应切换曲目或停止播放");
+
+    // 下一首 / 上一首
+    [player next];
+    CDPlayerCheck(&failed, player.isPlaying && player.currentIndex == 1 && player.currentTime < 0.5,
+                  @"下一首没有切到第 2 首");
+    [player previous];   // 当前不足 3 秒，应回到第 1 首
+    CDPlayerCheck(&failed, player.isPlaying && player.currentIndex == 0, @"上一首没有回到第 1 首");
+
+    // 播到末尾自动切到下一首
+    [player seekToFraction:0.9];
+    CDRunLoopUntil(^BOOL { return player.currentIndex == 1; }, 5);
+    CDPlayerCheck(&failed, player.currentIndex == 1 && player.isPlaying, @"播到末尾没有自动播放下一首");
+
+    // 停止
+    [player stop];
+    CDPlayerCheck(&failed, !player.isPlaying && !player.isPaused && player.currentIndex == NSNotFound &&
+                  player.currentTime == 0 && player.canPlay, @"停止后状态不对");
+
+    // 还没播过时按播放：从第一首可播放的音轨开始
+    [player togglePlayback];
+    CDPlayerCheck(&failed, player.isPlaying && player.currentIndex == 0, @"停止后按播放没有从头开始");
+
+    // 换盘、取盘
+    [player loadDisc:[CDDemoData disc]];   // 演示光盘没有挂载文件
+    CDPlayerCheck(&failed, !player.isPlaying && player.tracks.count == 12 && !player.canPlay,
+                  @"换盘后不应沿用旧的播放状态");
+    CDPlayerCheck(&failed, ![player playTrackAtIndex:0] &&
+                  [player.statusText isEqualToString:@"该音轨没有可播放的挂载文件"],
+                  @"没有挂载文件时不应该开始播放");
+    [player loadDisc:nil];
+    CDPlayerCheck(&failed, player.tracks.count == 0 && [player.statusText isEqualToString:@"没有可播放的音轨"],
+                  @"取盘后应显示没有可播放的音轨");
+
+    printf(failed == 0 ? "PLAYER TEST OK\n" : "PLAYER TEST FAILED (%ld)\n", (long)failed);
+    return failed == 0 ? 0 : 1;
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         NSMutableDictionary *options = CDParseArguments(NSProcessInfo.processInfo.arguments);
@@ -238,6 +429,9 @@ int main(int argc, const char *argv[]) {
         }
         if (options[@"selftest"]) {
             return CDRunSelfTest(options[@"selftest"], options[@"format"]);
+        }
+        if (options[@"selftestPlayer"]) {
+            return CDRunPlayerTest(options[@"selftestPlayer"]);
         }
         if (options[@"checkUpdate"]) {
             return CDRunCheckUpdate(options);
@@ -259,6 +453,34 @@ int main(int argc, const char *argv[]) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
                 [controller captureSnapshotTo:path];
+                [app terminate:nil];
+            });
+            [app run];
+            return 0;
+        }
+
+        if (options[@"snapshotPlayer"]) {
+            // 用测试音光盘打开 CD 播放窗口并抓图
+            NSString *failure = nil;
+            NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:@"extractcd-player-snapshot"];
+            CDDisc *disc = CDMakeTestDisc(directory, 12, &failure);
+            if (!disc) {
+                printf("snapshot: 无法生成测试音光盘：%s\n", failure.UTF8String);
+                return 1;
+            }
+            CDPlayer *player = [[CDPlayer alloc] init];
+            player.volume = 0;
+            [player loadDisc:disc];
+            [player playTrackAtIndex:2];
+            CDPlayerWindowController *playerWindow = [[CDPlayerWindowController alloc] initWithPlayer:player];
+            playerWindow.coverImage = CDTestCover();
+            // 只把窗口显示出来，不抢焦点
+            [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
+            [playerWindow.window orderFront:nil];
+            NSString *path = options[@"snapshotPlayer"];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                           dispatch_get_main_queue(), ^{
+                [playerWindow captureSnapshotTo:path];
                 [app terminate:nil];
             });
             [app run];
