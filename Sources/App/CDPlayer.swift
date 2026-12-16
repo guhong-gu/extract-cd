@@ -16,11 +16,21 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var statusText = "未载入光盘"
     @Published private(set) var errorMessage: String?
     @Published var volume: Double = 0.75 {
-        didSet { player?.volume = Float(max(0, min(1, volume))) }
+        didSet {
+            player?.volume = Float(max(0, min(1, volume)))
+            UserDefaults.standard.set(volume, forKey: "playerVolume")
+        }
     }
 
     private var player: AVAudioPlayer?
     private var timer: Timer?
+
+    override init() {
+        super.init()
+        if UserDefaults.standard.object(forKey: Self.volumeKey) != nil {
+            volume = max(0, min(1, UserDefaults.standard.double(forKey: Self.volumeKey)))
+        }
+    }
 
     var canPlay: Bool {
         tracks.contains { $0.sourceURL != nil }
@@ -29,6 +39,22 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     var currentTrack: Track? {
         guard let index = currentIndex, tracks.indices.contains(index) else { return nil }
         return tracks[index]
+    }
+
+    private static let volumeKey = "playerVolume"
+
+    /// 元数据/手动改名后同步玩家窗口里的曲目标题，不打断正在播放的音频。
+    func syncTracks(from disc: Disc?) {
+        let newTracks = disc?.tracks.filter(\.isAudio) ?? []
+        guard newTracks.count == tracks.count,
+              newTracks.map(\.number) == tracks.map(\.number) else {
+            load(disc: disc)
+            return
+        }
+        tracks = newTracks
+        if let index = currentIndex, tracks.indices.contains(index) {
+            statusText = isPlaying ? "正在播放 \(tracks[index].title)" : statusText
+        }
     }
 
     func load(disc: Disc?) {
@@ -62,6 +88,11 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             audio.volume = Float(max(0, min(1, volume)))
             audio.prepareToPlay()
             guard audio.play() else {
+                currentIndex = nil
+                currentTime = 0
+                duration = 0
+                isPlaying = false
+                isPaused = false
                 statusText = "无法开始播放"
                 return
             }
@@ -75,6 +106,11 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             statusText = "正在播放 \(tracks[index].title)"
             startTimer()
         } catch {
+            currentIndex = nil
+            currentTime = 0
+            duration = 0
+            isPlaying = false
+            isPaused = false
             errorMessage = "播放失败：\(error.localizedDescription)"
             statusText = "播放失败"
         }
@@ -110,22 +146,25 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     func stop() {
         stopCurrent()
+        currentIndex = nil
         isPlaying = false
         isPaused = false
         currentTime = 0
+        duration = 0
         statusText = tracks.isEmpty ? "没有可播放的音轨" : "已停止"
     }
 
     func next() {
         guard !tracks.isEmpty else { return }
         let start = currentIndex ?? -1
-        for offset in 1...tracks.count {
-            let index = (start + offset + tracks.count) % tracks.count
+        guard start + 1 < tracks.count else { stop(); return }
+        for index in (start + 1)..<tracks.count {
             if tracks[index].sourceURL != nil {
                 play(index: index)
                 return
             }
         }
+        stop()
     }
 
     func previous() {
@@ -134,9 +173,9 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             return
         }
         guard !tracks.isEmpty else { return }
-        let start = currentIndex ?? 0
-        for offset in 1...tracks.count {
-            let index = (start - offset + tracks.count * 2) % tracks.count
+        let start = currentIndex ?? tracks.count
+        guard start > 0 else { return }
+        for index in stride(from: start - 1, through: 0, by: -1) {
             if tracks[index].sourceURL != nil {
                 play(index: index)
                 return

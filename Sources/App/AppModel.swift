@@ -82,7 +82,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.9.2"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.9.3"
     }
 
     init() {
@@ -325,6 +325,7 @@ final class AppModel: ObservableObject {
         guard var disc, let index = disc.tracks.firstIndex(where: { $0.number == number }) else { return }
         disc.tracks[index].title = title
         self.disc = disc
+        player.syncTracks(from: disc)
     }
 
     var selectedTrackList: [Track] {
@@ -503,6 +504,7 @@ final class AppModel: ObservableObject {
                         }
                     }
                     self.disc = updated
+                    player.syncTracks(from: updated)
                 }
                 metadataStatus = "已匹配：\(match.album)"
                 log(.success, "MusicBrainz 匹配成功：\(match.album) — \(match.artist)")

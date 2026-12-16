@@ -43,6 +43,7 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
 
 - (void)loadDisc:(CDDisc *)disc {
     [self stopCurrent];
+    self.generation += 1;
     NSMutableArray *tracks = [NSMutableArray array];
     for (CDTrack *track in disc.tracks) {
         if (track.isAudio) [tracks addObject:track];
@@ -116,7 +117,7 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
         [self resume];
     } else {
         // 还没播过：从第一首可播放的音轨开始
-        NSInteger index = [self playableIndexAfter:NSNotFound direction:1];
+        NSInteger index = [self playableIndexAfter:NSNotFound direction:1 wrap:NO];
         if (index != NSNotFound) [self playTrackAtIndex:index];
     }
 }
@@ -160,25 +161,34 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
     self.isPlaying = NO;
     self.isPaused = NO;
     self.currentTime = 0;
+    self.duration = 0;
     self.statusText = self.tracks.count ? @"已停止" : @"没有可播放的音轨";
     [self notify];
 }
 
 // 从 fromIndex（NSNotFound 表示「还没有」）出发，按 direction 找下一首有挂载文件的音轨；到末尾会绕回
-- (NSInteger)playableIndexAfter:(NSInteger)fromIndex direction:(NSInteger)direction {
+- (NSInteger)playableIndexAfter:(NSInteger)fromIndex direction:(NSInteger)direction wrap:(BOOL)wrap {
     NSInteger count = (NSInteger)self.tracks.count;
     if (count == 0) return NSNotFound;
-    NSInteger start = fromIndex == NSNotFound ? (direction > 0 ? -1 : 0) : fromIndex;
+    NSInteger start = fromIndex == NSNotFound ? (direction > 0 ? -1 : count) : fromIndex;
     for (NSInteger offset = 1; offset <= count; offset++) {
-        NSInteger index = ((start + direction * offset) % count + count) % count;
+        NSInteger index = start + direction * offset;
+        if (index < 0 || index >= count) {
+            if (!wrap) break;
+            index = ((index % count) + count) % count;
+        }
         if (self.tracks[index].sourceURL) return index;
     }
     return NSNotFound;
 }
 
 - (void)next {
-    NSInteger index = [self playableIndexAfter:self.currentIndex direction:1];
-    if (index != NSNotFound) [self playTrackAtIndex:index];
+    NSInteger index = [self playableIndexAfter:self.currentIndex direction:1 wrap:NO];
+    if (index != NSNotFound) {
+        [self playTrackAtIndex:index];
+    } else {
+        [self stop];
+    }
 }
 
 - (void)previous {
@@ -187,7 +197,7 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
         [self playTrackAtIndex:self.currentIndex];
         return;
     }
-    NSInteger index = [self playableIndexAfter:self.currentIndex direction:-1];
+    NSInteger index = [self playableIndexAfter:self.currentIndex direction:-1 wrap:NO];
     if (index != NSNotFound) [self playTrackAtIndex:index];
 }
 

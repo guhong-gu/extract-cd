@@ -13,9 +13,15 @@ struct CDPlayerView: View {
             HStack(spacing: 14) {
                 ArtworkView(image: model.coverImage, size: 92, corner: 10)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(player.discTitle.isEmpty ? "音频 CD" : player.discTitle)
+                    Text(model.album.isEmpty ? (player.discTitle.isEmpty ? "音频 CD" : player.discTitle) : model.album)
                         .font(.system(size: 19, weight: .semibold))
                         .lineLimit(2)
+                    if !model.artist.isEmpty {
+                        Text(model.artist)
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
                     Text(player.statusText)
                         .font(.system(size: 10.5))
                         .foregroundColor(.secondary)
@@ -42,13 +48,22 @@ struct CDPlayerView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(Array(player.tracks.enumerated()), id: \.element.id) { index, track in
-                            trackRow(index: index, track: track)
-                            if index < player.tracks.count - 1 {
-                                Rectangle().fill(Theme.divider).frame(height: 1)
-                                    .padding(.leading, 38)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(player.tracks.enumerated()), id: \.element.id) { index, track in
+                                trackRow(index: index, track: track).id(index)
+                                if index < player.tracks.count - 1 {
+                                    Rectangle().fill(Theme.divider).frame(height: 1)
+                                        .padding(.leading, 38)
+                                }
+                            }
+                        }
+                    }
+                    .onChange(of: player.currentIndex) { newValue in
+                        if let newValue {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                proxy.scrollTo(newValue, anchor: .center)
                             }
                         }
                     }
@@ -139,6 +154,7 @@ struct CDPlayerView: View {
                     set: { player.seek(to: $0) }
                 ), in: 0...1)
                 .disabled(player.duration <= 0)
+                .accentColor(Theme.accent)
                 Text(timeText(player.duration))
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundColor(Theme.tertiaryText)
@@ -171,7 +187,7 @@ struct CDPlayerView: View {
 
             HStack(spacing: 6) {
                 Icon("speaker.fill").font(.system(size: 9)).foregroundColor(Theme.tertiaryText)
-                Slider(value: $player.volume, in: 0...1).frame(width: 120)
+                Slider(value: $player.volume, in: 0...1).frame(width: 120).accentColor(Theme.accent)
                 Icon("speaker.wave.3.fill").font(.system(size: 9)).foregroundColor(Theme.tertiaryText)
             }
         }

@@ -828,6 +828,7 @@
                 NSString *title = match.trackTitles[@(track.number)];
                 if (title.length) track.title = title;
             }
+            if (match.album.length) self.player.discTitle = match.album;
             [self.table reloadData];
             [self.playerWindowController reloadTracks];
             [self updateDiscHeader];

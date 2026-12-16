@@ -380,10 +380,16 @@ static NSTextField *CDPlayerCellLabel(NSRect frame, NSFont *font, NSColor *color
 
 - (void)mouseDown:(NSEvent *)event {
     NSInteger row = [self rowAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    // 点击行首播放图标时让 NSButton 处理，不要再次触发行点击（否则会从 0 秒重播一次）
+    NSView *hit = [self hitTest:[self convertPoint:event.locationInWindow fromView:nil]];
+    BOOL onButton = NO;
+    for (NSView *view = hit; view && view != self; view = view.superview) {
+        if ([view isKindOfClass:[NSButton class]]) { onButton = YES; break; }
+    }
     // 连点时只认第一下，否则第二下会把刚开播的曲目从头再来
     BOOL firstClick = event.clickCount == 1;
     [super mouseDown:event];
-    if (firstClick && row >= 0 && row < (NSInteger)self.numberOfRows && self.rowClickHandler) {
+    if (!onButton && firstClick && row >= 0 && row < (NSInteger)self.numberOfRows && self.rowClickHandler) {
         self.rowClickHandler(row);
     }
 }
@@ -445,6 +451,7 @@ static NSTextField *CDPlayerCellLabel(NSRect frame, NSFont *font, NSColor *color
                                                       defer:NO];
     self = [super initWithWindow:window];
     if (!self) return nil;
+    window.releasedWhenClosed = NO;
     _player = player;
     _rowState = @"";
     _player.delegate = self;
@@ -555,6 +562,10 @@ static NSTextField *CDPlayerCellLabel(NSRect frame, NSFont *font, NSColor *color
     self.volumeSlider.maxValue = 1;
     self.volumeSlider.continuous = YES;
     self.volumeSlider.doubleValue = self.player.volume;
+    if (@available(macOS 10.12.2, *)) {
+        self.seekSlider.trackFillColor = CDPlayerAccentColor();
+        self.volumeSlider.trackFillColor = CDPlayerAccentColor();
+    }
     self.volumeSlider.target = self;
     self.volumeSlider.action = @selector(volumeChanged:);
     self.volumeSlider.toolTip = @"音量";
@@ -670,6 +681,7 @@ static NSTextField *CDPlayerCellLabel(NSRect frame, NSFont *font, NSColor *color
 #pragma mark - 窗口
 
 - (void)showWindow:(id)sender {
+    if (self.window.isMiniaturized) [self.window deminiaturize:nil];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
     [self scrollToCurrentTrack];
@@ -689,6 +701,9 @@ static NSTextField *CDPlayerCellLabel(NSRect frame, NSFont *font, NSColor *color
 
 // 曲目标题变了（MusicBrainz 匹配、手动改名）之后调用
 - (void)reloadTracks {
+    if (self.player.isPlaying && self.player.currentTrack.title.length) {
+        self.player.statusText = [NSString stringWithFormat:@"正在播放 %@", self.player.currentTrack.title];
+    }
     self.rowState = nil;
     [self refresh];
 }
@@ -703,7 +718,8 @@ static NSTextField *CDPlayerCellLabel(NSRect frame, NSFont *font, NSColor *color
     CDPlayer *player = self.player;
 
     // 列表只在「当前曲目 / 播放状态」变化时重绘；进度刷新时不动表格
-    NSString *rowState = [NSString stringWithFormat:@"%ld/%d", (long)player.currentIndex, player.isPlaying];
+    NSString *rowState = [NSString stringWithFormat:@"%lu/%ld/%d/%lu", (unsigned long)player.generation,
+                           (long)player.currentIndex, player.isPlaying, (unsigned long)player.tracks.count];
     if (![rowState isEqualToString:self.rowState]) {
         self.rowState = rowState;
         [self.table reloadData];

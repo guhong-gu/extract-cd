@@ -15,6 +15,8 @@
 @property (nonatomic, weak) id<CDPlayerDelegate> delegate;
 @property (nonatomic, strong) NSArray<CDTrack *> *tracks;
 @property (nonatomic, copy) NSString *discTitle;
+/// 每次换盘/重新载入递增，供窗口判断曲目列表是否需要整体刷新
+@property (nonatomic) NSUInteger generation;
 // 没有选中曲目时为 NSNotFound
 @property (nonatomic) NSInteger currentIndex;
 @property (nonatomic) BOOL isPlaying;
