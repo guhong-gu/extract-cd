@@ -88,6 +88,10 @@
     _drives = [NSMutableArray array];
     _selectedTracks = [NSMutableSet set];
     _player = [[CDPlayer alloc] init];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(playerChanged:)
+                                                 name:CDPlayerDidChangeNotification
+                                               object:_player];
     _updates = [[CDUpdateManager alloc] init];
     _updates.delegate = self;
 
@@ -156,7 +160,8 @@
     [topBar addSubview:refresh];
     self.logToggle = [self toolButton:@"≡" frame:NSMakeRect(712, 16, 32, 26) action:@selector(toggleLog:)];
     [topBar addSubview:self.logToggle];
-    self.playerButton = [self toolButton:@"♪" frame:NSMakeRect(748, 16, 32, 26) action:@selector(showPlayerWindow:)];
+    self.playerButton = [self toolButton:@"♪  CD 播放" frame:NSMakeRect(748, 16, 180, 26) action:@selector(showPlayerWindow:)];
+    self.playerButton.font = [NSFont systemFontOfSize:11];
     self.playerButton.toolTip = @"打开 CD 播放";
     [topBar addSubview:self.playerButton];
     NSButton *settings = [self toolButton:@"⚙︎" frame:NSMakeRect(966, 16, 32, 26) action:@selector(openSettings:)];
@@ -292,6 +297,8 @@
     self.table.gridStyleMask = NSTableViewSolidHorizontalGridLineMask;
     self.table.dataSource = self;
     self.table.delegate = self;
+    self.table.target = self;
+    self.table.doubleAction = @selector(playSelectedTrack:);
     self.table.allowsMultipleSelection = NO;
 
     NSTableColumn *selectColumn = [[NSTableColumn alloc] initWithIdentifier:@"select"];
@@ -680,6 +687,7 @@
     CDTrack *track = self.disc.tracks[field.tag];
     track.title = field.stringValue;
     [self.playerWindowController reloadTracks];
+    [self updatePlayerButton];
 }
 
 #pragma mark - 设置变更
@@ -786,6 +794,34 @@
     [self.playerWindowController showWindow:sender];
 }
 
+- (void)playerChanged:(NSNotification *)notification {
+    [self updatePlayerButton];
+}
+
+- (void)updatePlayerButton {
+    CDTrack *track = self.player.currentTrack;
+    if (track && (self.player.isPlaying || self.player.isPaused || self.player.currentIndex != NSNotFound)) {
+        NSString *symbol = self.player.isPlaying ? @"▶" : (self.player.isPaused ? @"⏸" : @"♪");
+        self.playerButton.title = [NSString stringWithFormat:@"%@  %@", symbol, track.title ?: @"CD 播放"];
+        self.playerButton.toolTip = @"打开 CD 播放窗口";
+    } else {
+        self.playerButton.title = @"♪  CD 播放";
+        self.playerButton.toolTip = @"打开 CD 播放";
+    }
+}
+
+- (void)togglePlayback:(id)sender { [self.player togglePlayback]; }
+- (void)nextTrack:(id)sender { [self.player next]; }
+- (void)previousTrack:(id)sender { [self.player previous]; }
+
+- (void)playSelectedTrack:(id)sender {
+    NSInteger row = self.table.clickedRow;
+    if (row < 0) row = self.table.selectedRow;
+    if (row >= 0 && row < (NSInteger)self.player.tracks.count) {
+        [self.player playTrackAtIndex:row];
+    }
+}
+
 // 封面同时显示在侧栏和 CD 播放窗口
 - (void)setCoverImage:(NSImage *)coverImage {
     _coverImage = coverImage;
@@ -831,6 +867,7 @@
             if (match.album.length) self.player.discTitle = match.album;
             [self.table reloadData];
             [self.playerWindowController reloadTracks];
+            [self updatePlayerButton];
             [self updateDiscHeader];
             self.metadataStatusLabel.stringValue = [NSString stringWithFormat:@"已匹配：%@", match.album];
             [self logLine:[NSString stringWithFormat:@"MusicBrainz 匹配成功：%@ — %@",
@@ -921,7 +958,7 @@
     y -= 40;
     [content addSubview:[self label:@"质量模式" frame:NSMakeRect(left, y + 4, 70, 16) size:10 color:[NSColor secondaryLabelColor]]];
     self.qualityPopup = [self popupAt:NSMakeRect(left + 76, y, 180, 24)
-                                 items:@[@"Secure（二次读取校验）", @"Burst（快速单次读取）"]
+                                 items:@[@"Secure（EAC 式多重校验）", @"Burst（快速单次读取）"]
                                   tags:@[@0, @1] action:@selector(settingsChanged:)];
     [self.qualityPopup selectItemWithTag:self.qualityMode];
     [content addSubview:self.qualityPopup];
@@ -975,7 +1012,7 @@
     self.embedCoverCheck.action = @selector(settingsChanged:);
     [content addSubview:self.embedCoverCheck];
 
-    [content addSubview:[self label:@"标签写入目前支持 FLAC；其他格式写 CUE 与日志。" frame:NSMakeRect(left, 42, 460, 16)
+    [content addSubview:[self label:@"标签写入支持 FLAC / AIFF / WAV；其他格式写 CUE 与日志。" frame:NSMakeRect(left, 42, 460, 16)
                               size:9 color:[NSColor tertiaryLabelColor]]];
 
     NSButton *close = [[NSButton alloc] initWithFrame:NSMakeRect(420, 14, 80, 26)];

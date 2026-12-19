@@ -7,9 +7,6 @@ struct CDPlayerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Rectangle().fill(Theme.divider).frame(height: 1)
-
             HStack(spacing: 14) {
                 ArtworkView(image: model.coverImage, size: 92, corner: 10)
                 VStack(alignment: .leading, spacing: 4) {
@@ -78,28 +75,6 @@ struct CDPlayerView: View {
         .background(Theme.background)
     }
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Icon("music.note")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(Theme.accent)
-            Text("CD 播放")
-                .font(.system(size: 13, weight: .semibold))
-            Spacer()
-            Button {
-                NSApp.keyWindow?.performClose(nil)
-            } label: {
-                Icon("xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.secondary)
-            }
-            .buttonStyle(.plain)
-            .helpTip("关闭播放窗口（播放不会停止）")
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 44)
-    }
-
     private func trackRow(index: Int, track: Track) -> some View {
         let isCurrent = player.currentIndex == index
         let playable = track.sourceURL != nil
@@ -165,8 +140,10 @@ struct CDPlayerView: View {
                 Button { player.previous() } label: {
                     Icon("backward.fill").font(.system(size: 12))
                 }
+                .keyboardShortcut(.leftArrow, modifiers: [.command])
                 .buttonStyle(.plain)
                 .disabled(!player.canPlay)
+                .helpTip("上一首（⌘←）")
 
                 Button { player.togglePlayback() } label: {
                     Icon(player.isPlaying ? "pause.fill" : "play.fill")
@@ -177,12 +154,16 @@ struct CDPlayerView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!player.canPlay)
+                .keyboardShortcut(.space, modifiers: [])
+                .helpTip(player.isPlaying ? "暂停（空格）" : "播放（空格）")
 
                 Button { player.next() } label: {
                     Icon("forward.fill").font(.system(size: 12))
                 }
+                .keyboardShortcut(.rightArrow, modifiers: [.command])
                 .buttonStyle(.plain)
                 .disabled(!player.canPlay)
+                .helpTip("下一首（⌘→）")
             }
 
             HStack(spacing: 6) {

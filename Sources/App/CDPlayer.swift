@@ -74,6 +74,11 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
+    func play(number: Int) {
+        guard let index = tracks.firstIndex(where: { $0.number == number }) else { return }
+        play(index: index)
+    }
+
     func play(index: Int) {
         guard tracks.indices.contains(index),
               let url = tracks[index].sourceURL,

@@ -3,6 +3,7 @@
 #import "CDModels.h"
 
 @class CDPlayer;
+extern NSNotificationName const CDPlayerDidChangeNotification;
 
 @protocol CDPlayerDelegate <NSObject>
 - (void)playerDidChange:(CDPlayer *)player;

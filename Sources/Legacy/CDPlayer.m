@@ -1,5 +1,7 @@
 #import "CDPlayer.h"
 
+NSNotificationName const CDPlayerDidChangeNotification = @"CDPlayerDidChangeNotification";
+
 static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
 
 @implementation CDPlayer {
@@ -236,6 +238,7 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
 
 - (void)notify {
     [self.delegate playerDidChange:self];
+    [[NSNotificationCenter defaultCenter] postNotificationName:CDPlayerDidChangeNotification object:self];
 }
 
 #pragma mark - AVAudioPlayerDelegate

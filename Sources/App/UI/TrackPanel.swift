@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TrackPanel: View {
     @EnvironmentObject var model: AppModel
+    @EnvironmentObject var player: CDPlayer
 
     private var tracks: [Track] { model.disc?.tracks ?? [] }
 
@@ -29,7 +30,9 @@ struct TrackPanel: View {
                                      progress: model.trackProgress[track.number] ?? 0,
                                      state: model.trackStates[track.number] ?? .idle,
                                      locked: model.isRipping,
+                                     isPlaying: player.isPlaying && player.currentTrack?.number == track.number,
                                      onToggle: { model.toggleTrack(track.number) },
+                                     onPlay: { model.playTrack(track.number) },
                                      onTitle: { model.setTitle($0, for: track.number) })
                         }
                     }
@@ -71,8 +74,10 @@ private struct TrackRow: View {
     let progress: Double
     let state: TrackRunState
     let locked: Bool
+    let isPlaying: Bool
 
     let onToggle: () -> Void
+    let onPlay: () -> Void
     let onTitle: (String) -> Void
 
     @State private var hovering = false
@@ -84,10 +89,28 @@ private struct TrackRow: View {
                 .labelsHidden()
                 .frame(width: 24)
 
-            Text(String(format: "%02d", track.number))
-                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                .foregroundColor(Theme.tertiaryText)
-                .frame(width: 30, alignment: .leading)
+            ZStack(alignment: .leading) {
+                if isPlaying {
+                    Icon("speaker.wave.2.fill")
+                        .font(.system(size: 9))
+                        .foregroundColor(Theme.accent)
+                } else if hovering && track.sourceURL != nil && !locked {
+                    Button(action: onPlay) {
+                        Icon("play.fill")
+                            .font(.system(size: 9))
+                            .foregroundColor(Theme.accent)
+                            .frame(width: 18, height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .helpTip("播放这首曲目")
+                } else {
+                    Text(String(format: "%02d", track.number))
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundColor(Theme.tertiaryText)
+                }
+            }
+            .frame(width: 30, alignment: .leading)
 
             TextField("曲目名称", text: Binding(get: { track.title }, set: onTitle))
                 .textFieldStyle(.plain)

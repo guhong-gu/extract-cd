@@ -4,43 +4,62 @@ import AppKit
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var updates: UpdateManager
+    @State private var pane: Pane = .general
+
+    private enum Pane: String, CaseIterable, Identifiable {
+        case general, audio, quality, rip, update
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .general: return "通用"
+            case .audio: return "音频"
+            case .quality: return "质量与目录"
+            case .rip: return "抓取"
+            case .update: return "更新"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .general: return "slider.horizontal.3"
+            case .audio: return "waveform"
+            case .quality: return "checkmark.seal"
+            case .rip: return "opticaldiscdrive"
+            case .update: return "arrow.triangle.2.circlepath"
+            }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Theme.divider).frame(height: 1)
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    updateSection
-                    Rectangle().fill(Theme.divider).frame(height: 1)
-                    audioSection
-                    Rectangle().fill(Theme.divider).frame(height: 1)
-                    qualitySection
-                    Rectangle().fill(Theme.divider).frame(height: 1)
-                    ripSection
-                    Rectangle().fill(Theme.divider).frame(height: 1)
-                    toolsSection
-                    Rectangle().fill(Theme.divider).frame(height: 1)
-                    tipsSection
-                    Rectangle().fill(Theme.divider).frame(height: 1)
-                    aboutSection
+            HStack(spacing: 0) {
+                sidebar
+                Rectangle().fill(Theme.divider).frame(width: 1)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text(pane.title)
+                            .font(.system(size: 18, weight: .semibold))
+                            .padding(.bottom, 2)
+                        paneContent
+                    }
+                    .padding(22)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(18)
             }
         }
-        .frame(width: 500, height: 640)
+        .frame(width: 640, height: 540)
         .background(Theme.windowTop)
     }
 
     private var header: some View {
         HStack(spacing: 10) {
-            DiscLogo(size: 30)
+            DiscLogo(size: 26)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Extract CD")
-                    .font(.system(size: 14, weight: .semibold))
+                Text("Extract CD 设置")
+                    .font(.system(size: 13.5, weight: .semibold))
                 Text("版本 \(updates.currentVersion) · Apple Silicon 版")
-                    .font(.system(size: 10))
+                    .font(.system(size: 9.5))
                     .foregroundColor(.secondary)
             }
             Spacer()
@@ -48,8 +67,88 @@ struct SettingsView: View {
                 model.showSettings = false
             }
         }
-        .padding(.horizontal, 18)
-        .frame(height: 58)
+        .padding(.horizontal, 16)
+        .frame(height: 52)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            ForEach(Pane.allCases) { item in
+                Button {
+                    pane = item
+                } label: {
+                    HStack(spacing: 9) {
+                        Icon(item.symbol)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .frame(width: 17)
+                        Text(item.title)
+                            .font(.system(size: 11.5, weight: pane == item ? .semibold : .regular))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundColor(pane == item ? Theme.accent : .primary)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(pane == item ? Theme.accent.opacity(0.13) : Color.clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+            Text("Extract CD")
+                .font(.system(size: 9))
+                .foregroundColor(Theme.tertiaryText)
+                .padding(.horizontal, 10)
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 8)
+        .frame(width: 154, alignment: .leading)
+        .background(VisualEffectBackground(material: .sidebar))
+    }
+
+    @ViewBuilder
+    private var paneContent: some View {
+        switch pane {
+        case .general:
+            generalSection
+            Rectangle().fill(Theme.divider).frame(height: 1)
+            toolsSection
+            Rectangle().fill(Theme.divider).frame(height: 1)
+            tipsSection
+            Rectangle().fill(Theme.divider).frame(height: 1)
+            aboutSection
+        case .audio:
+            audioSection
+        case .quality:
+            qualitySection
+        case .rip:
+            ripSection
+            Rectangle().fill(Theme.divider).frame(height: 1)
+            tipsSection
+        case .update:
+            updateSection
+        }
+    }
+
+    private var generalSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionTitle("CD 播放")
+            HStack(spacing: 8) {
+                Button {
+                    model.showPlayerWindow()
+                    model.showSettings = false
+                } label: {
+                    Label("打开 CD 播放窗口", systemImage: "music.note")
+                }
+                .font(.system(size: 11.5))
+                Text("独立的播放模块，可一边抓轨一边播放；需要系统挂载音频 CD。")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(Theme.tertiaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private var updateSection: some View {

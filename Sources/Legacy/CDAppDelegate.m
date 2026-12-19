@@ -82,6 +82,37 @@
     diagnostics.target = self;
     [fileMenu addItem:diagnostics];
 
+    NSMenuItem *playItem = [[NSMenuItem alloc] init];
+    NSMenu *playMenu = [[NSMenu alloc] initWithTitle:@"播放"];
+    playItem.submenu = playMenu;
+    [mainMenu addItem:playItem];
+
+    NSMenuItem *openPlayer = [[NSMenuItem alloc] initWithTitle:@"打开 CD 播放"
+                                                       action:@selector(showPlayer:)
+                                                keyEquivalent:@"p"];
+    openPlayer.keyEquivalentModifierMask = NSCommandKeyMask | NSShiftKeyMask;
+    openPlayer.target = self;
+    [playMenu addItem:openPlayer];
+    [playMenu addItem:[NSMenuItem separatorItem]];
+
+    NSMenuItem *playPause = [[NSMenuItem alloc] initWithTitle:@"播放 / 暂停"
+                                                       action:@selector(togglePlayback:)
+                                                keyEquivalent:@""];
+    playPause.target = self;
+    [playMenu addItem:playPause];
+
+    NSMenuItem *previous = [[NSMenuItem alloc] initWithTitle:@"上一首"
+                                                      action:@selector(previousTrack:)
+                                               keyEquivalent:@""];
+    previous.target = self;
+    [playMenu addItem:previous];
+
+    NSMenuItem *next = [[NSMenuItem alloc] initWithTitle:@"下一首"
+                                                 action:@selector(nextTrack:)
+                                          keyEquivalent:@""];
+    next.target = self;
+    [playMenu addItem:next];
+
     NSMenuItem *editItem = [[NSMenuItem alloc] init];
     NSMenu *editMenu = [[NSMenu alloc] initWithTitle:@"编辑"];
     editItem.submenu = editMenu;
@@ -93,6 +124,11 @@
 
     NSApp.mainMenu = mainMenu;
 }
+
+- (void)showPlayer:(id)sender { [(CDMainController *)self.controller showPlayerWindow:sender]; }
+- (void)togglePlayback:(id)sender { [(CDMainController *)self.controller togglePlayback:sender]; }
+- (void)previousTrack:(id)sender { [(CDMainController *)self.controller previousTrack:sender]; }
+- (void)nextTrack:(id)sender { [(CDMainController *)self.controller nextTrack:sender]; }
 
 - (void)openSettings:(id)sender {
     [(CDMainController *)self.controller openSettings:sender];

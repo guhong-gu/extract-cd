@@ -82,7 +82,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.9.3"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.10.0"
     }
 
     init() {
@@ -319,6 +319,10 @@ final class AppModel: ObservableObject {
         } else {
             selectedTracks.insert(number)
         }
+    }
+
+    func playTrack(_ number: Int) {
+        player.play(number: number)
     }
 
     func setTitle(_ title: String, for number: Int) {

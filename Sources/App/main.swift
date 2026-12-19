@@ -21,6 +21,7 @@ struct LaunchOptions {
     var installZipPath: String? = nil
     var currentVersionOverride: String? = nil
     var snapshotSettings = false
+    var snapshotPlayerPath: String? = nil
     var checkUpdateJSON: String? = nil
     var format: OutputFormat = .flac
 }
@@ -70,6 +71,8 @@ func parseArguments(_ arguments: [String]) -> LaunchOptions {
             }
         case "--snapshot-settings":
             options.snapshotSettings = true
+        case "--snapshot-player":
+            if index + 1 < arguments.count { options.snapshotPlayerPath = arguments[index + 1] }
         case "--appearance":
             if index + 1 < arguments.count {
                 options.appearance = arguments[index + 1]
@@ -329,23 +332,34 @@ enum SecureSelfTest {
 // MARK: - 独立 CD 播放模块自检
 
 enum PlayerSelfTest {
-    static func run(directory: String) -> Int32 {
+    static func makeDisc(directory: String, count: Int, title: String = "Player Test") -> Disc? {
         let root = URL(fileURLWithPath: directory, isDirectory: true)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let wav = root.appendingPathComponent("player-test.wav")
-        let aiff = root.appendingPathComponent("player-test.aiff")
-        do {
-            try DemoData.writeTone(to: wav, seconds: 2, baseFrequency: 220)
-            try Encoder.transcode(source: wav, to: aiff, format: .aiff, audio: AudioSettings())
-            try? FileManager.default.removeItem(at: wav)
-        } catch {
-            print("PLAYER TEST SETUP FAILED: \(error.localizedDescription)")
+        let names = ["Opening Lines", "Neon Harbour", "Slow Motion", "Paper Planes",
+                     "Midnight Drive", "Velvet Room", "Ocean Floor", "Afterglow"]
+        var tracks: [Track] = []
+        for index in 0..<count {
+            let number = index + 1
+            let wav = root.appendingPathComponent(String(format: "player-%02d.wav", number))
+            let aiff = root.appendingPathComponent(String(format: "player-%02d.aiff", number))
+            do {
+                try DemoData.writeTone(to: wav, seconds: 2, baseFrequency: 174 + Double(number) * 7)
+                try Encoder.transcode(source: wav, to: aiff, format: .aiff, audio: AudioSettings())
+                try? FileManager.default.removeItem(at: wav)
+            } catch { return nil }
+            var track = Track(number: number, title: names[index % names.count],
+                              startLBA: 0, frames: 150, isAudio: true)
+            track.sourceURL = aiff
+            tracks.append(track)
+        }
+        return Disc(name: title, mountPath: root.path, deviceBSD: nil, tracks: tracks, source: .mounted)
+    }
+
+    static func run(directory: String) -> Int32 {
+        guard let disc = makeDisc(directory: directory, count: 1) else {
+            print("PLAYER TEST SETUP FAILED")
             return 2
         }
-        var track = Track(number: 1, title: "Player Test", startLBA: 0, frames: 150, isAudio: true)
-        track.sourceURL = aiff
-        let disc = Disc(name: "Player Test", mountPath: root.path, deviceBSD: nil,
-                        tracks: [track], source: .mounted)
         let player = CDPlayer()
         player.load(disc: disc)
         guard player.canPlay else {
@@ -481,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model = AppModel()
     let updates = UpdateManager()
     var window: NSWindow?
+    var playerSnapshotWindow: NSWindow?
 
     init(options: LaunchOptions) {
         self.options = options
@@ -494,8 +509,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             model.loadDemo()
         }
 
-        let windowWidth: CGFloat = options.snapshotSettings ? 520 : 1180
-        let windowHeight: CGFloat = options.snapshotSettings ? 672 : 764
+        let windowWidth: CGFloat = options.snapshotSettings ? 640 : 1180
+        let windowHeight: CGFloat = options.snapshotSettings ? 540 : 764
         let root: AnyView
         if options.snapshotSettings {
             root = AnyView(SettingsView()
@@ -504,7 +519,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             root = AnyView(ContentView()
                 .environmentObject(model)
-                .environmentObject(updates))
+                .environmentObject(updates)
+                .environmentObject(model.player))
         }
         let hosting = NSHostingView(rootView: root)
 
@@ -535,10 +551,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
+
+        if let path = options.snapshotPlayerPath {
+            let directory = NSTemporaryDirectory() + "/extractcd-player-snapshot"
+            if let disc = PlayerSelfTest.makeDisc(directory: directory, count: 8, title: "The Demo Sessions") {
+                model.disc = disc
+                model.selectedTracks = Set(disc.tracks.map(\.number))
+                model.album = disc.name
+                model.artist = "CD Ripper Demo"
+                model.player.load(disc: disc)
+                model.player.play(index: 2)
+                let hosting = NSHostingController(rootView: CDPlayerView()
+                    .environmentObject(model)
+                    .environmentObject(model.player))
+                let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 680),
+                                      styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                      backing: .buffered, defer: false)
+                window.title = "CD 播放"
+                window.contentViewController = hosting
+                window.center()
+                window.makeKeyAndOrderFront(nil)
+                playerSnapshotWindow = window
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    if let view = window.contentView { self.capture(view: view, to: path) }
+                    if let main = self.window?.contentView { self.capture(view: main, to: path + ".main.png") }
+                    NSApp.terminate(nil)
+                }
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    private func capture(view: NSView, to path: String) {
+        let target = view.superview ?? view
+        target.layoutSubtreeIfNeeded()
+        let bounds = target.bounds
+        guard let rep = target.bitmapImageRepForCachingDisplay(in: bounds) else { return }
+        target.cacheDisplay(in: bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: URL(fileURLWithPath: path))
+        print("snapshot: \(path) \(rep.pixelsWide)x\(rep.pixelsHigh)")
     }
 
     private func captureSnapshot(to path: String) {
@@ -635,6 +690,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refresh.target = self
         fileMenu.addItem(refresh)
 
+        let playItem = NSMenuItem()
+        let playMenu = NSMenu(title: "播放")
+        playItem.submenu = playMenu
+        mainMenu.addItem(playItem)
+
+        let openPlayer = NSMenuItem(title: "打开 CD 播放", action: #selector(showPlayerModule), keyEquivalent: "p")
+        openPlayer.keyEquivalentModifierMask = [.command, .shift]
+        openPlayer.target = self
+        playMenu.addItem(openPlayer)
+        playMenu.addItem(.separator())
+        let playPause = NSMenuItem(title: "播放 / 暂停", action: #selector(togglePlayback), keyEquivalent: "")
+        playPause.target = self
+        playMenu.addItem(playPause)
+        let previous = NSMenuItem(title: "上一首", action: #selector(previousTrack), keyEquivalent: "")
+        previous.target = self
+        playMenu.addItem(previous)
+        let next = NSMenuItem(title: "下一首", action: #selector(nextTrack), keyEquivalent: "")
+        next.target = self
+        playMenu.addItem(next)
+
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "编辑")
         editItem.submenu = editMenu
@@ -681,6 +756,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
     @objc private func openSettings() { model.showSettings = true }
+    @objc private func showPlayerModule() { model.showPlayerWindow() }
+    @objc private func togglePlayback() { model.player.togglePlayback() }
+    @objc private func previousTrack() { model.player.previous() }
+    @objc private func nextTrack() { model.player.next() }
     @objc private func checkForUpdates() { updates.check(manual: true) }
 }
 

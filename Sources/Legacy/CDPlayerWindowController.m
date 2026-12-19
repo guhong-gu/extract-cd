@@ -552,6 +552,13 @@ static NSTextField *CDPlayerCellLabel(NSRect frame, NSFont *font, NSColor *color
     self.playButton.action = @selector(togglePlayback:);
     self.playButton.toolTip = @"播放 / 暂停";
     self.nextButton = CDPlayerEmbed([[CDPlayerIconButton alloc] initWithIcon:CDPlayerIconNext size:12], controls);
+    // 播放窗口内的 Apple Music 风格快捷键
+    self.playButton.keyEquivalent = @" ";
+    self.playButton.keyEquivalentModifierMask = 0;
+    self.previousButton.keyEquivalent = [NSString stringWithFormat:@"%C", (unichar)NSLeftArrowFunctionKey];
+    self.previousButton.keyEquivalentModifierMask = NSCommandKeyMask;
+    self.nextButton.keyEquivalent = [NSString stringWithFormat:@"%C", (unichar)NSRightArrowFunctionKey];
+    self.nextButton.keyEquivalentModifierMask = NSCommandKeyMask;
     self.nextButton.target = self;
     self.nextButton.action = @selector(next:);
     self.nextButton.toolTip = @"下一首";

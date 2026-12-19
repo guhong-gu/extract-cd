@@ -60,6 +60,9 @@
 - (void)showWindow;
 - (void)loadDemoDisc;
 - (void)showPlayerWindow:(id)sender;
+- (void)togglePlayback:(id)sender;
+- (void)nextTrack:(id)sender;
+- (void)previousTrack:(id)sender;
 - (void)refreshDrivesAndDisc:(BOOL)force;
 - (void)openSettings:(id)sender;
 - (void)checkForUpdates:(id)sender;

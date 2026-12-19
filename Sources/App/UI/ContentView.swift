@@ -4,6 +4,7 @@ import AppKit
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var updates: UpdateManager
+    @EnvironmentObject var player: CDPlayer
 
     var body: some View {
         ZStack {
@@ -138,6 +139,9 @@ struct ContentView: View {
                 TrackPanel()
                 if model.showLog {
                     LogPanel().frame(height: 164)
+                }
+                if player.currentTrack != nil {
+                    NowPlayingBar()
                 }
                 RipFooter()
             } else {
@@ -390,6 +394,86 @@ private struct EmptyDiscView: View {
             Spacer(minLength: 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - 正在播放
+
+private struct NowPlayingBar: View {
+    @EnvironmentObject var model: AppModel
+    @EnvironmentObject var player: CDPlayer
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                model.showPlayerWindow()
+            } label: {
+                HStack(spacing: 9) {
+                    ArtworkView(image: model.coverImage, size: 34, corner: 5)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(player.currentTrack?.title ?? "CD 播放")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                        HStack(spacing: 5) {
+                            RoundedProgressBar(value: player.duration > 0 ? player.currentTime / player.duration : 0, height: 2)
+                                .frame(width: 76)
+                            Text("\(time(player.currentTime)) / \(time(player.duration))")
+                                .font(.system(size: 8.5, design: .monospaced))
+                                .foregroundColor(Theme.tertiaryText)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .helpTip("打开 CD 播放窗口")
+
+            HStack(spacing: 8) {
+                Button { player.previous() } label: {
+                    Icon("backward.fill").font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .helpTip("上一首")
+
+                Button { player.togglePlayback() } label: {
+                    Icon(player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Theme.accent))
+                }
+                .buttonStyle(.plain)
+                .helpTip(player.isPlaying ? "暂停" : "播放")
+
+                Button { player.next() } label: {
+                    Icon("forward.fill").font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .helpTip("下一首")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 48)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(hovering ? Theme.card : Theme.card.opacity(0.82))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(Theme.stroke, lineWidth: 1)
+        )
+        .onHover { hovering = $0 }
+    }
+
+    private func time(_ value: Double) -> String {
+        guard value.isFinite, value > 0 else { return "0:00" }
+        let total = Int(value.rounded())
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
 
