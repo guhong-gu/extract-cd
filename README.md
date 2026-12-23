@@ -86,7 +86,7 @@ Intel / AppKit 版（macOS 10.11+）：
 
 ### 方式一：Homebrew 安装（推荐）
 
-一行命令安装（自动匹配 Apple Silicon / Intel 安装包，并自动处理首次打开拦截）：
+一行命令安装（自动匹配 Apple Silicon / Intel 安装包）。Cask 装好后会自动清除 `com.apple.quarantine` 隔离标记，因此首次直接双击也不会被拦截：
 
 ```bash
 brew install --cask guhong-gu/tap/extract-cd
