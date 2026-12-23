@@ -355,6 +355,22 @@ enum PlayerSelfTest {
         return Disc(name: title, mountPath: root.path, deviceBSD: nil, tracks: tracks, source: .mounted)
     }
 
+    /// 直读播放自检：模拟光驱按扇区生成正弦 PCM
+    final class StreamMockDevice: AudioReadDevice {
+        func readAudio(lba: Int, sectors: Int) throws -> AudioChunk {
+            let bytes = sectors * Int(CD_SECTOR_RAW)
+            var data = [UInt8](repeating: 0, count: bytes)
+            for index in stride(from: 0, to: bytes, by: 2) {
+                let sample = Int16(800 * sin(Double(lba * 588 + index / 4) / 60.0))
+                var value = sample.littleEndian
+                withUnsafeBytes(of: &value) { data.replaceSubrange(index..<index + 2, with: $0) }
+            }
+            return AudioChunk(data: data, sectorStride: Int(CD_SECTOR_RAW),
+                              c2Enabled: false, badSectors: 0, badMap: [])
+        }
+        func setSpeed(multiple: Int) throws {}
+    }
+
     static func run(directory: String) -> Int32 {
         guard let disc = makeDisc(directory: directory, count: 1) else {
             print("PLAYER TEST SETUP FAILED")
@@ -376,6 +392,39 @@ enum PlayerSelfTest {
         player.stop()
         if !playing || error != nil {
             print("PLAYER TEST FAILED: playing=\(playing) error=\(error ?? "-")")
+            return 1
+        }
+
+        // 直读流式播放：曲目没有挂载文件，走扇区流
+        var streamDisc = disc
+        streamDisc.tracks = streamDisc.tracks.map { track in
+            var copy = track
+            copy.sourceURL = nil
+            copy.frames = 150  // 2 秒
+            return copy
+        }
+        let streamPlayer = CDPlayer()
+        streamPlayer.streamDeviceFactory = { _ in StreamMockDevice() }
+        streamPlayer.volume = 0
+        streamPlayer.load(disc: streamDisc, driveIndex: 0)
+        guard streamPlayer.canPlay else {
+            print("PLAYER TEST FAILED: stream canPlay=false")
+            return 1
+        }
+        streamPlayer.play(index: 0)
+        let streamDeadline = Date().addingTimeInterval(0.7)
+        while Date() < streamDeadline {
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        }
+        let streamOK = streamPlayer.isPlaying && streamPlayer.currentTime > 0.05
+            && streamPlayer.errorMessage == nil
+        streamPlayer.pause()
+        let pausedOK = streamPlayer.isPaused
+        streamPlayer.seek(to: 0.5)
+        let seekOK = abs(streamPlayer.currentTime - 1.0) < 0.3
+        streamPlayer.stop()
+        if !streamOK || !pausedOK || !seekOK {
+            print("PLAYER TEST FAILED: stream playing=\(streamOK) pause=\(pausedOK) seek=\(seekOK) err=\(streamPlayer.errorMessage ?? "-")")
             return 1
         }
         print("PLAYER TEST OK")
@@ -700,13 +749,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openPlayer.target = self
         playMenu.addItem(openPlayer)
         playMenu.addItem(.separator())
-        let playPause = NSMenuItem(title: "播放 / 暂停", action: #selector(togglePlayback), keyEquivalent: "")
+        let playPause = NSMenuItem(title: "播放 / 暂停", action: #selector(togglePlayback), keyEquivalent: "p")
         playPause.target = self
         playMenu.addItem(playPause)
-        let previous = NSMenuItem(title: "上一首", action: #selector(previousTrack), keyEquivalent: "")
+        let previous = NSMenuItem(title: "上一首", action: #selector(previousTrack), keyEquivalent: "\u{2190}")
+        previous.keyEquivalentModifierMask = [.command]
         previous.target = self
         playMenu.addItem(previous)
-        let next = NSMenuItem(title: "下一首", action: #selector(nextTrack), keyEquivalent: "")
+        let next = NSMenuItem(title: "下一首", action: #selector(nextTrack), keyEquivalent: "\u{2192}")
+        next.keyEquivalentModifierMask = [.command]
         next.target = self
         playMenu.addItem(next)
 

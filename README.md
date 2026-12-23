@@ -13,7 +13,7 @@
 
 ![界面预览](docs/ui-light.png)
 
-> 1.7.0 起采用 Apple Music 风格界面；1.8.0 起 Secure 升级为 EAC 式多重读取校验；1.9.1 新增独立 CD 播放模块，1.9.2 起 Intel 版同样支持；1.9.3 修复独立播放器的 UI/UX 与状态同步问题；1.10.0 新增正在播放条、分栏设置与播放菜单/快捷键。Intel / AppKit 版保留原生控件，并同步红色强调色。
+> 1.7.0 起采用 Apple Music 风格界面；1.8.0 起 Secure 升级为 EAC 式多重读取校验；1.9.1 新增独立 CD 播放模块，1.9.2 起 Intel 版同样支持；1.9.3 修复独立播放器的 UI/UX 与状态同步问题；1.10.0 新增正在播放条、分栏设置与播放菜单/快捷键；1.11.0 支持直读流式播放（无需系统挂载）、系统完成通知、右键菜单与 Intel 界面统一。Intel / AppKit 版保留原生控件，并同步红色强调色。
 
 ---
 
@@ -21,8 +21,8 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.10.0-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.10.0-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.11.0-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.11.0-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
@@ -57,8 +57,8 @@
   - 可选按「艺术家 / 专辑」自动建目录；同名文件可跳过、覆盖或自动编号。
 - **独立 CD 播放模块**：顶部栏音符按钮打开单独的播放窗口，不需要开始抓轨。
   - 曲目列表、上一首/下一首、播放/暂停、进度拖动、音量；点任意一行即可播放。
-  - 播放 macOS 挂载的 cddafs 音轨；与抓轨模块解耦，可一边抓轨一边播放。
-  - 需要光盘已被系统挂载（Finder 中能看到音轨）；纯直读、未挂载的光盘暂不能播放。
+  - 优先播放 macOS 挂载的 cddafs 音轨；光盘未挂载时直接从光驱按扇区直读流式播放，不依赖 Finder 挂载。
+  - 与抓轨模块解耦；支持曲目右键「播放这首 / 只抓这一首」和抓轨完成/失败系统通知（1.11.0 起）。
   - Apple Silicon 版 1.9.1 起提供，Intel AppKit 版 1.9.2 起提供。
   - 1.10.0 起：主窗口底部出现「正在播放」条，曲目行悬停可直接播放；独立播放窗口支持空格播放/暂停、⌘←/⌘→ 切歌，菜单栏新增「播放」菜单。
   - 1.10.0 起：Apple Silicon 版设置改为分栏偏好设置（通用 / 音频 / 质量与目录 / 抓取 / 更新）。
@@ -88,8 +88,8 @@ Intel / AppKit 版（macOS 10.11+）：
 
 | 你的 Mac | 下载 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.10.0-arm64.dmg` |
-| Intel | `ExtractCD-1.10.0-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `ExtractCD-1.11.0-arm64.dmg` |
+| Intel | `ExtractCD-1.11.0-x86_64.dmg` |
 
 打开 DMG，把 `Extract CD.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
 窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。

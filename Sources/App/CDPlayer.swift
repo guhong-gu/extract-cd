@@ -3,8 +3,8 @@ import AVFoundation
 import Combine
 
 /// 独立的 CD 播放模块。
-/// 使用 macOS 挂载的 cddafs 音轨（AIFF）播放，与抓轨流程解耦；
-/// 可以在不抓轨时播放，也可以一边抓轨一边播放（由系统/光驱自行调度读取）。
+/// 优先播放 macOS 挂载的 cddafs 音轨（AIFF）；光盘没有挂载时，
+/// 直接从光驱按扇区流式读取 PCM 播放，与抓轨流程解耦。
 final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var tracks: [Track] = []
     @Published private(set) var discTitle = ""
@@ -18,12 +18,21 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published var volume: Double = 0.75 {
         didSet {
             player?.volume = Float(max(0, min(1, volume)))
+            stream.volume = Float(max(0, min(1, volume)))
             UserDefaults.standard.set(volume, forKey: "playerVolume")
         }
     }
 
     private var player: AVAudioPlayer?
     private var timer: Timer?
+    private let stream = DirectStreamEngine()
+    private var driveIndex: Int?
+    private var streaming = false
+
+    /// 测试注入点：替换真实光驱
+    var streamDeviceFactory: ((Int) throws -> AudioReadDevice)? {
+        didSet { if let f = streamDeviceFactory { stream.deviceFactory = f } }
+    }
 
     override init() {
         super.init()
@@ -33,7 +42,7 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     var canPlay: Bool {
-        tracks.contains { $0.sourceURL != nil }
+        tracks.contains { $0.sourceURL != nil } || (driveIndex != nil && !tracks.isEmpty)
     }
 
     var currentTrack: Track? {
@@ -48,7 +57,7 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let newTracks = disc?.tracks.filter(\.isAudio) ?? []
         guard newTracks.count == tracks.count,
               newTracks.map(\.number) == tracks.map(\.number) else {
-            load(disc: disc)
+            load(disc: disc, driveIndex: driveIndex)
             return
         }
         tracks = newTracks
@@ -57,8 +66,14 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
-    func load(disc: Disc?) {
+    func load(disc: Disc?, driveIndex: Int? = nil) {
         stop()
+        self.driveIndex = driveIndex
+        stream.onFinish = { [weak self] in self?.next() }
+        stream.onError = { [weak self] message in
+            self?.errorMessage = message
+            self?.statusText = "直读播放失败"
+        }
         tracks = disc?.tracks.filter(\.isAudio) ?? []
         discTitle = disc?.name ?? ""
         currentIndex = nil
@@ -67,10 +82,12 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         errorMessage = nil
         if tracks.isEmpty {
             statusText = "没有可播放的音轨"
-        } else if canPlay {
+        } else if tracks.contains(where: { $0.sourceURL != nil }) {
             statusText = "\(tracks.count) 首音轨 · 可直接播放"
+        } else if driveIndex != nil {
+            statusText = "\(tracks.count) 首音轨 · 直读播放"
         } else {
-            statusText = "需要系统挂载音频 CD 才能播放（Finder 中应能看到音轨）"
+            statusText = "需要系统挂载音频 CD 或检测到光驱才能播放"
         }
     }
 
@@ -80,12 +97,16 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func play(index: Int) {
-        guard tracks.indices.contains(index),
-              let url = tracks[index].sourceURL,
-              FileManager.default.fileExists(atPath: url.path) else {
-            statusText = "该音轨没有可播放的挂载文件"
-            return
+        guard tracks.indices.contains(index) else { return }
+        let track = tracks[index]
+        if let url = track.sourceURL, FileManager.default.fileExists(atPath: url.path) {
+            playFile(url: url, index: index, track: track)
+        } else {
+            playStream(track: track, index: index)
         }
+    }
+
+    private func playFile(url: URL, index: Int, track: Track) {
         stopCurrent()
         do {
             let audio = try AVAudioPlayer(contentsOf: url)
@@ -108,7 +129,8 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             isPlaying = true
             isPaused = false
             errorMessage = nil
-            statusText = "正在播放 \(tracks[index].title)"
+            streaming = false
+            statusText = "正在播放 \(track.title)"
             startTimer()
         } catch {
             currentIndex = nil
@@ -117,6 +139,31 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
             isPlaying = false
             isPaused = false
             errorMessage = "播放失败：\(error.localizedDescription)"
+            statusText = "播放失败"
+        }
+    }
+
+    private func playStream(track: Track, index: Int) {
+        guard let driveIndex else {
+            statusText = "该音轨需要光驱直读，但没有检测到光驱"
+            return
+        }
+        stopCurrent()
+        do {
+            stream.volume = Float(max(0, min(1, volume)))
+            try stream.start(track: track, driveIndex: driveIndex)
+            streaming = true
+            currentIndex = index
+            duration = Double(track.frames) / 75.0
+            currentTime = 0
+            isPlaying = true
+            isPaused = false
+            errorMessage = nil
+            statusText = "正在播放 \(track.title)（直读）"
+            startTimer()
+        } catch {
+            streaming = false
+            errorMessage = "直读播放失败：\(error.localizedDescription)"
             statusText = "播放失败"
         }
     }
@@ -132,13 +179,24 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func pause() {
-        player?.pause()
+        if streaming {
+            stream.pause()
+        } else {
+            player?.pause()
+        }
         isPlaying = false
         isPaused = true
         statusText = "已暂停"
     }
 
     func resume() {
+        if streaming {
+            stream.resume()
+            isPlaying = true
+            isPaused = false
+            statusText = "正在播放 \(currentTrack?.title ?? "")（直读）"
+            return
+        }
         guard let player else {
             if let index = currentIndex { play(index: index) }
             return
@@ -189,6 +247,11 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func seek(to fraction: Double) {
+        if streaming, let track = currentTrack {
+            stream.seek(toFraction: fraction, track: track)
+            currentTime = max(0, min(1, fraction)) * duration
+            return
+        }
         guard let player, duration > 0 else { return }
         let target = max(0, min(1, fraction)) * duration
         player.currentTime = target
@@ -200,14 +263,20 @@ final class CDPlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
         timer = nil
         player?.stop()
         player = nil
+        stream.stop()
+        streaming = false
     }
 
     private func startTimer() {
         timer?.invalidate()
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            guard let self, let player = self.player else { return }
-            self.currentTime = player.currentTime
-            self.duration = player.duration
+            guard let self else { return }
+            if self.streaming {
+                self.currentTime = self.stream.position
+            } else if let player = self.player {
+                self.currentTime = player.currentTime
+                self.duration = player.duration
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer

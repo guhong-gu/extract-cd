@@ -97,19 +97,21 @@
 
     NSMenuItem *playPause = [[NSMenuItem alloc] initWithTitle:@"播放 / 暂停"
                                                        action:@selector(togglePlayback:)
-                                                keyEquivalent:@""];
+                                                keyEquivalent:@"p"];
     playPause.target = self;
     [playMenu addItem:playPause];
 
     NSMenuItem *previous = [[NSMenuItem alloc] initWithTitle:@"上一首"
                                                       action:@selector(previousTrack:)
-                                               keyEquivalent:@""];
+                                               keyEquivalent:@"\u2190"];
+    previous.keyEquivalentModifierMask = NSCommandKeyMask;
     previous.target = self;
     [playMenu addItem:previous];
 
     NSMenuItem *next = [[NSMenuItem alloc] initWithTitle:@"下一首"
                                                  action:@selector(nextTrack:)
-                                          keyEquivalent:@""];
+                                          keyEquivalent:@"\u2192"];
+    next.keyEquivalentModifierMask = NSCommandKeyMask;
     next.target = self;
     [playMenu addItem:next];
 

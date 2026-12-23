@@ -373,18 +373,42 @@ private struct EmptyDiscView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: 22) {
+                stepHint(1, icon: "opticaldisc", title: "放入音乐 CD", note: "自动识别音轨")
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(Theme.tertiaryText)
+                stepHint(2, icon: "checklist", title: "勾选曲目", note: "可查询封面与曲名")
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundColor(Theme.tertiaryText)
+                stepHint(3, icon: "arrow.down.to.line", title: "开始抓取", note: "Secure 多重校验")
+            }
+            .padding(.vertical, 4)
+
+            HStack(spacing: 12) {
                 Button {
                     model.refresh(force: true)
                 } label: {
                     HStack(spacing: 5) { Icon("arrow.clockwise"); Text("重新扫描") }
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .background(Capsule(style: .continuous).fill(Theme.chip))
                 }
+                .buttonStyle(.plain)
 
                 Button {
                     model.loadDemo()
                 } label: {
-                    HStack(spacing: 5) { Icon("opticaldisc"); Text("打开演示光盘") }
+                    HStack(spacing: 5) { Icon("opticaldisc"); Text("体验演示光盘") }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 16)
+                        .frame(height: 32)
+                        .background(Capsule(style: .continuous).fill(Theme.accent))
                 }
+                .buttonStyle(.plain)
             }
 
             Text("支持输出 AIFF / WAV / FLAC / ALAC / AAC · 全部由 macOS 原生编码器完成")
@@ -394,6 +418,19 @@ private struct EmptyDiscView: View {
             Spacer(minLength: 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func stepHint(_ number: Int, icon: String, title: String, note: String) -> some View {
+        HStack(spacing: 8) {
+            ZStack {
+                Circle().fill(Theme.accent.opacity(0.12)).frame(width: 30, height: 30)
+                Icon(icon).font(.system(size: 12, weight: .medium)).foregroundColor(Theme.accent)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 11, weight: .semibold))
+                Text(note).font(.system(size: 9)).foregroundColor(.secondary)
+            }
+        }
     }
 }
 

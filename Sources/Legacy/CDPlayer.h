@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <AVFoundation/AVFoundation.h>
 #import "CDModels.h"
+#import "CDStreamPlayer.h"
 
 @class CDPlayer;
 extern NSNotificationName const CDPlayerDidChangeNotification;
@@ -10,8 +11,8 @@ extern NSNotificationName const CDPlayerDidChangeNotification;
 @end
 
 /// 独立的 CD 播放模块。
-/// 使用 macOS 挂载的 cddafs 音轨（AIFF）播放，与抓轨流程解耦；
-/// 可以在不抓轨时播放，也可以一边抓轨一边播放（由系统/光驱自行调度读取）。
+/// 优先播放 macOS 挂载的 cddafs 音轨（AIFF）；光盘没有挂载时，
+/// 直接从光驱按扇区流式读取播放，与抓轨流程解耦。
 @interface CDPlayer : NSObject <AVAudioPlayerDelegate>
 @property (nonatomic, weak) id<CDPlayerDelegate> delegate;
 @property (nonatomic, strong) NSArray<CDTrack *> *tracks;
@@ -27,6 +28,10 @@ extern NSNotificationName const CDPlayerDidChangeNotification;
 @property (nonatomic, copy) NSString *statusText;
 @property (nonatomic, copy) NSString *errorMessage;
 @property (nonatomic) double volume;
+/// 直读播放使用的光驱索引；NSNotFound 表示不可用
+@property (nonatomic) NSInteger driveIndex;
+/// 测试注入：自定义扇区读取；为空时使用真实光驱
+@property (nonatomic, copy) CDSectorReader streamReader;
 @property (nonatomic, readonly) BOOL canPlay;
 @property (nonatomic, readonly, strong) CDTrack *currentTrack;
 

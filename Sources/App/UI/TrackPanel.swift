@@ -33,6 +33,10 @@ struct TrackPanel: View {
                                      isPlaying: player.isPlaying && player.currentTrack?.number == track.number,
                                      onToggle: { model.toggleTrack(track.number) },
                                      onPlay: { model.playTrack(track.number) },
+                                     onRipOnly: { model.ripOnlyTrack(track.number) },
+                                     onSelectOnly: {
+                                         model.selectedTracks = [track.number]
+                                     },
                                      onTitle: { model.setTitle($0, for: track.number) })
                         }
                     }
@@ -78,6 +82,8 @@ private struct TrackRow: View {
 
     let onToggle: () -> Void
     let onPlay: () -> Void
+    let onRipOnly: () -> Void
+    let onSelectOnly: () -> Void
     let onTitle: (String) -> Void
 
     @State private var hovering = false
@@ -133,6 +139,16 @@ private struct TrackRow: View {
         .background(background)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .contextMenu {
+            Button("播放这首", action: onPlay)
+                .disabled(track.sourceURL == nil)
+            Divider()
+            Button("只抓这一首", action: onRipOnly)
+                .disabled(locked)
+            Button("只选中这一首", action: onSelectOnly)
+            Button(selected ? "取消勾选" : "勾选这首", action: onToggle)
+                .disabled(locked)
+        }
     }
 
     private var background: some View {

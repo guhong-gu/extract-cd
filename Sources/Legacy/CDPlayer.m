@@ -1,4 +1,5 @@
 #import "CDPlayer.h"
+#import "CDStreamPlayer.h"
 
 NSNotificationName const CDPlayerDidChangeNotification = @"CDPlayerDidChangeNotification";
 
@@ -7,6 +8,8 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
 @implementation CDPlayer {
     AVAudioPlayer *_audioPlayer;
     NSTimer *_timer;
+    CDStreamPlayer *_stream;
+    BOOL _streaming;
 }
 
 - (instancetype)init {
@@ -14,6 +17,8 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
     if (!self) return nil;
     _tracks = @[];
     _currentIndex = NSNotFound;
+    _driveIndex = NSNotFound;
+    _stream = [[CDStreamPlayer alloc] init];
     _statusText = @"未载入光盘";
     _volume = 0.75;
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
@@ -23,9 +28,20 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
     return self;
 }
 
+- (void)setDriveIndex:(NSInteger)driveIndex {
+    _driveIndex = driveIndex;
+    _stream.driveIndex = driveIndex;
+}
+
+- (void)setStreamReader:(CDSectorReader)streamReader {
+    _streamReader = [streamReader copy];
+    _stream.reader = _streamReader;
+}
+
 - (void)setVolume:(double)volume {
     _volume = MIN(1.0, MAX(0.0, volume));
     _audioPlayer.volume = (float)_volume;
+    _stream.volume = (float)_volume;
     [[NSUserDefaults standardUserDefaults] setDouble:_volume forKey:CDPlayerVolumeKey];
 }
 
@@ -35,7 +51,7 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
     for (CDTrack *track in self.tracks) {
         if (track.sourceURL) return YES;
     }
-    return NO;
+    return self.driveIndex != NSNotFound && self.tracks.count > 0;
 }
 
 - (CDTrack *)currentTrack {
@@ -61,9 +77,13 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
     if (self.tracks.count == 0) {
         self.statusText = @"没有可播放的音轨";
     } else if (self.canPlay) {
-        self.statusText = [NSString stringWithFormat:@"%lu 首音轨 · 可直接播放", (unsigned long)self.tracks.count];
+        BOOL mounted = NO;
+        for (CDTrack *track in self.tracks) { if (track.sourceURL) { mounted = YES; break; } }
+        self.statusText = [NSString stringWithFormat:@"%lu 首音轨 · %@",
+                           (unsigned long)self.tracks.count,
+                           mounted ? @"可直接播放" : @"直读播放"];
     } else {
-        self.statusText = @"需要系统挂载音频 CD 才能播放（Finder 中应能看到音轨）";
+        self.statusText = @"需要系统挂载音频 CD 或检测到光驱才能播放";
     }
     [self notify];
 }
@@ -72,9 +92,7 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
     if (index < 0 || index >= (NSInteger)self.tracks.count) return NO;
     CDTrack *track = self.tracks[index];
     if (!track.sourceURL || ![NSFileManager.defaultManager fileExistsAtPath:track.sourceURL.path]) {
-        self.statusText = @"该音轨没有可播放的挂载文件";
-        [self notify];
-        return NO;
+        return [self playStreamAtIndex:index];
     }
 
     [self stopCurrent];
@@ -100,6 +118,7 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
     }
 
     _audioPlayer = audio;
+    _streaming = NO;
     self.currentIndex = index;
     self.duration = audio.duration;
     self.currentTime = 0;
@@ -107,6 +126,43 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
     self.isPaused = NO;
     self.errorMessage = nil;
     self.statusText = [NSString stringWithFormat:@"正在播放 %@", track.title ?: @""];
+    [self startTimer];
+    [self notify];
+    return YES;
+}
+
+- (BOOL)playStreamAtIndex:(NSInteger)index {
+    if (self.driveIndex == NSNotFound && !self.streamReader) {
+        self.statusText = @"该音轨需要光驱直读，但没有检测到光驱";
+        [self notify];
+        return NO;
+    }
+    [self stopCurrent];
+    CDTrack *track = self.tracks[index];
+    _stream.volume = (float)self.volume;
+    __weak typeof(self) weakSelf = self;
+    _stream.onFinish = ^{ [weakSelf next]; };
+    _stream.onError = ^(NSString *message) {
+        weakSelf.errorMessage = message;
+        weakSelf.statusText = @"直读播放失败";
+        [weakSelf notify];
+    };
+    NSError *error = nil;
+    if (![_stream startTrack:track error:&error]) {
+        self.errorMessage = [NSString stringWithFormat:@"直读播放失败：%@",
+                             error.localizedDescription ?: @"无法开始播放"];
+        self.statusText = @"播放失败";
+        [self notify];
+        return NO;
+    }
+    _streaming = YES;
+    self.currentIndex = index;
+    self.duration = (NSTimeInterval)track.frames / 75.0;
+    self.currentTime = 0;
+    self.isPlaying = YES;
+    self.isPaused = NO;
+    self.errorMessage = nil;
+    self.statusText = [NSString stringWithFormat:@"正在播放 %@（直读）", track.title ?: @""];
     [self startTimer];
     [self notify];
     return YES;
@@ -125,8 +181,13 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
 }
 
 - (void)pause {
-    if (!_audioPlayer) return;
-    [_audioPlayer pause];
+    if (_streaming) {
+        [_stream pause];
+    } else if (_audioPlayer) {
+        [_audioPlayer pause];
+    } else {
+        return;
+    }
     self.isPlaying = NO;
     self.isPaused = YES;
     self.statusText = @"已暂停";
@@ -134,6 +195,14 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
 }
 
 - (void)resume {
+    if (_streaming) {
+        [_stream resume];
+        self.isPlaying = YES;
+        self.isPaused = NO;
+        self.statusText = [NSString stringWithFormat:@"正在播放 %@（直读）", self.currentTrack.title ?: @""];
+        [self notify];
+        return;
+    }
     if (!_audioPlayer) {
         if (self.currentIndex != NSNotFound) [self playTrackAtIndex:self.currentIndex];
         return;
@@ -204,6 +273,14 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
 }
 
 - (void)seekToFraction:(double)fraction {
+    if (_streaming) {
+        CDTrack *track = self.currentTrack;
+        if (!track) return;
+        [_stream seekToFraction:fraction track:track];
+        self.currentTime = MIN(1.0, MAX(0.0, fraction)) * self.duration;
+        [self notify];
+        return;
+    }
     if (!_audioPlayer || self.duration <= 0) return;
     NSTimeInterval target = MIN(1.0, MAX(0.0, fraction)) * self.duration;
     _audioPlayer.currentTime = target;
@@ -218,6 +295,8 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
     _timer = nil;
     [_audioPlayer stop];
     _audioPlayer = nil;
+    [_stream stop];
+    _streaming = NO;
 }
 
 - (void)startTimer {
@@ -230,6 +309,11 @@ static NSString * const CDPlayerVolumeKey = @"legacyPlayerVolume";
 }
 
 - (void)tick {
+    if (_streaming) {
+        _currentTime = _stream.position;
+        [self notify];
+        return;
+    }
     if (!_audioPlayer) return;
     _currentTime = _audioPlayer.currentTime;
     _duration = _audioPlayer.duration;

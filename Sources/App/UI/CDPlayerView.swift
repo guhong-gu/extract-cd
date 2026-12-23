@@ -8,7 +8,12 @@ struct CDPlayerView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                ArtworkView(image: model.coverImage, size: 92, corner: 10)
+                ZStack(alignment: .bottomTrailing) {
+                    ArtworkView(image: model.coverImage, size: 92, corner: 10)
+                    SpinningVinyl(playing: player.isPlaying)
+                        .frame(width: 30, height: 30)
+                        .offset(x: 8, y: 8)
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(model.album.isEmpty ? (player.discTitle.isEmpty ? "音频 CD" : player.discTitle) : model.album)
                         .font(.system(size: 19, weight: .semibold))
@@ -180,5 +185,38 @@ struct CDPlayerView: View {
         guard value.isFinite, value > 0 else { return "0:00" }
         let total = Int(value.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+// 播放时缓慢旋转的小黑胶徽章
+private struct SpinningVinyl: View {
+    let playing: Bool
+    @State private var angle: Double = 0
+
+    var body: some View {
+        ZStack {
+            Circle().fill(Theme.graphite)
+            Circle().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8)
+            Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8).padding(5)
+            Circle().fill(Theme.accent).frame(width: 9, height: 9)
+            Circle().fill(Color.white).frame(width: 2.5, height: 2.5)
+        }
+        .rotationEffect(.degrees(angle))
+        .shadow(color: Color.black.opacity(0.18), radius: 3, y: 1)
+        .onAppear {
+            guard playing else { return }
+            withAnimation(.linear(duration: 6).repeatForever(autoreverses: false)) {
+                angle = 360
+            }
+        }
+        .onChange(of: playing) { value in
+            if value {
+                withAnimation(.linear(duration: 6).repeatForever(autoreverses: false)) {
+                    angle += 360
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.4)) { angle += 24 }
+            }
+        }
     }
 }

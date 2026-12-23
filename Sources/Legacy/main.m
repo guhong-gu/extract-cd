@@ -6,6 +6,7 @@
 #import "CDRipper.h"
 #import "CDUpdateManager.h"
 #import "CDMusicBrainz.h"
+#include "cd_drive.h"
 
 static NSMutableDictionary *CDParseArguments(NSArray<NSString *> *arguments) {
     NSMutableDictionary *options = [NSMutableDictionary dictionary];
@@ -404,8 +405,42 @@ static int CDRunPlayerTest(NSString *directory) {
     CDPlayerCheck(&failed, !player.isPlaying && player.tracks.count == 12 && !player.canPlay,
                   @"换盘后不应沿用旧的播放状态");
     CDPlayerCheck(&failed, ![player playTrackAtIndex:0] &&
-                  [player.statusText isEqualToString:@"该音轨没有可播放的挂载文件"],
-                  @"没有挂载文件时不应该开始播放");
+                  [player.statusText isEqualToString:@"该音轨需要光驱直读，但没有检测到光驱"],
+                  @"没有挂载文件且没有光驱时不应该开始播放");
+
+    // 直读流式播放：曲目没有挂载文件，通过注入的扇区读取器播放
+    CDPlayer *streamPlayer = [[CDPlayer alloc] init];
+    streamPlayer.volume = 0;
+    streamPlayer.streamReader = ^int(uint32_t lba, int sectors, uint8_t *buffer, int capacity) {
+        int count = MIN(sectors, capacity / CD_SECTOR_RAW);
+        for (int s = 0; s < count; s++) {
+            int16_t *samples = (int16_t *)(buffer + s * CD_SECTOR_RAW);
+            for (int i = 0; i < 588; i++) {
+                double t = (double)(lba + s) * 588.0 + i;
+                samples[i * 2] = (int16_t)(1000 * sin(t / 60.0));
+                samples[i * 2 + 1] = samples[i * 2];
+            }
+        }
+        return CD_OK;
+    };
+    CDDisc *streamDisc = [CDDemoData disc];
+    streamDisc.tracks[0].frames = 300; // 4 秒
+    [streamPlayer loadDisc:streamDisc];
+    streamPlayer.driveIndex = 0;
+    [streamPlayer loadDisc:streamDisc];
+    CDPlayerCheck(&failed, streamPlayer.canPlay, @"直读模式 canPlay 应为 YES");
+    CDPlayerCheck(&failed, [streamPlayer playTrackAtIndex:0], @"直读播放启动失败");
+    CDRunLoopUntil(^BOOL { return streamPlayer.currentTime > 0.3; }, 3);
+    CDPlayerCheck(&failed, streamPlayer.isPlaying && streamPlayer.currentTime > 0.2 &&
+                  streamPlayer.errorMessage == nil,
+                  [NSString stringWithFormat:@"直读播放进度异常 time=%.2f error=%s",
+                   streamPlayer.currentTime, streamPlayer.errorMessage.UTF8String ?: "-"]);
+    [streamPlayer pause];
+    CDPlayerCheck(&failed, streamPlayer.isPaused, @"直读暂停失败");
+    [streamPlayer seekToFraction:0.5];
+    CDPlayerCheck(&failed, fabs(streamPlayer.currentTime - streamPlayer.duration * 0.5) < 0.2, @"直读拖动进度不对");
+    [streamPlayer stop];
+    CDPlayerCheck(&failed, !streamPlayer.isPlaying, @"直读停止失败");
     [player loadDisc:nil];
     CDPlayerCheck(&failed, player.tracks.count == 0 && [player.statusText isEqualToString:@"没有可播放的音轨"],
                   @"取盘后应显示没有可播放的音轨");

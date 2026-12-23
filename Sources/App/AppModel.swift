@@ -75,6 +75,10 @@ final class AppModel: ObservableObject {
     @Published var appearanceTick: Int = 0
 
     let player = CDPlayer()
+    /// 播放器直读时使用的光驱索引
+    private var playerDriveIndex: Int? {
+        drives.first(where: { $0.index == selectedDriveIndex })?.index ?? drives.first?.index
+    }
     private var playerWindow: NSWindow?
     private var ripTask: Task<Void, Never>?
     private var pollTimer: Timer?
@@ -82,7 +86,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.10.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.11.0"
     }
 
     init() {
@@ -197,7 +201,7 @@ final class AppModel: ObservableObject {
             if isNew {
                 lastDiscSignature = newDisc.signature
                 disc = newDisc
-                player.load(disc: newDisc)
+                player.load(disc: newDisc, driveIndex: playerDriveIndex)
                 discIsNonAudio = false
                 album = newDisc.name == "音频 CD" ? "" : newDisc.name
                 artist = ""
@@ -321,6 +325,12 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func ripOnlyTrack(_ number: Int) {
+        guard !isRipping else { return }
+        selectedTracks = [number]
+        startRip()
+    }
+
     func playTrack(_ number: Int) {
         player.play(number: number)
     }
@@ -439,6 +449,8 @@ final class AppModel: ObservableObject {
                         text: "已完成 \(report.tracks.count) 首曲目（\(Fmt.bytes(total))）\(quality)，保存在 \(folder.lastPathComponent)")
         log(.success, "全部完成：\(report.tracks.count) 首曲目，\(Fmt.bytes(total))\(quality)")
         log(.info, "质量报告已写入抓轨日志")
+        RipNotifier.notify(title: "抓轨完成",
+                           body: "\(album.isEmpty ? disc?.name ?? "音频 CD" : album) · \(report.tracks.count) 首已保存到 \(folder.lastPathComponent)\(quality)")
     }
 
     private func finishCancelled() {
@@ -455,6 +467,7 @@ final class AppModel: ObservableObject {
         let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         banner = Banner(kind: .error, text: message)
         log(.error, message)
+        RipNotifier.notify(title: "抓轨失败", body: message, isError: true)
     }
 
     // MARK: - 更新处理
@@ -584,7 +597,7 @@ final class AppModel: ObservableObject {
 
         let demo = DemoData.disc()
         disc = demo
-        player.load(disc: demo)
+        player.load(disc: demo, driveIndex: nil)
         lastDiscSignature = demo.signature
         album = demo.name
         artist = "CD Ripper Demo"
