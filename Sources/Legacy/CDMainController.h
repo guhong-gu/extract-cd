@@ -60,6 +60,8 @@
 - (void)showWindow;
 - (void)loadDemoDisc;
 - (void)showPlayerWindow:(id)sender;
+- (void)showInstallHelp:(id)sender;
+- (void)checkFirstLaunchInstallNotice;
 - (void)togglePlayback:(id)sender;
 - (void)nextTrack:(id)sender;
 - (void)previousTrack:(id)sender;

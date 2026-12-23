@@ -7,6 +7,7 @@
     self.controller = [[CDMainController alloc] initWithOptions:@{}];
     [self installMenu];
     [(CDMainController *)self.controller showWindow];
+    [(CDMainController *)self.controller checkFirstLaunchInstallNotice];
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
@@ -124,7 +125,32 @@
     [editMenu addItemWithTitle:@"粘贴" action:@selector(paste:) keyEquivalent:@"v"];
     [editMenu addItemWithTitle:@"全选" action:@selector(selectAll:) keyEquivalent:@"a"];
 
+    NSMenuItem *helpItem = [[NSMenuItem alloc] init];
+    NSMenu *helpMenu = [[NSMenu alloc] initWithTitle:@"帮助"];
+    helpItem.submenu = helpMenu;
+    [mainMenu addItem:helpItem];
+
+    NSMenuItem *installHelp = [[NSMenuItem alloc] initWithTitle:@"安装与权限说明…"
+                                                        action:@selector(showInstallHelp:)
+                                                 keyEquivalent:@""];
+    installHelp.target = self;
+    [helpMenu addItem:installHelp];
+
+    NSMenuItem *brewHelp = [[NSMenuItem alloc] initWithTitle:@"Homebrew 安装说明…"
+                                                     action:@selector(openBrewHelp:)
+                                              keyEquivalent:@""];
+    brewHelp.target = self;
+    [helpMenu addItem:brewHelp];
+    NSApp.helpMenu = helpMenu;
+
     NSApp.mainMenu = mainMenu;
+}
+
+- (void)showInstallHelp:(id)sender { [(CDMainController *)self.controller showInstallHelp:sender]; }
+- (void)openBrewHelp:(id)sender {
+    (void)sender;
+    NSURL *url = [NSURL URLWithString:@"https://github.com/guhong-gu/homebrew-tap"];
+    if (url) [[NSWorkspace sharedWorkspace] openURL:url];
 }
 
 - (void)showPlayer:(id)sender { [(CDMainController *)self.controller showPlayerWindow:sender]; }

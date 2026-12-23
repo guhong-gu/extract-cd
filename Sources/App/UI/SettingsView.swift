@@ -247,6 +247,7 @@ struct SettingsView: View {
                     model.runHardwareDiagnostics()
                     model.showSettings = false
                 }
+                Button("安装与权限说明") { model.showInstallHelp() }
                 Button("关于") { NSApp.orderFrontStandardAboutPanel(nil) }
             }
             .font(.system(size: 11))

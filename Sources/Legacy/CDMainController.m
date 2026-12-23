@@ -5,6 +5,7 @@
 #import "CDMusicBrainz.h"
 #import <QuartzCore/QuartzCore.h>
 #import <UserNotifications/UserNotifications.h>
+#include <sys/xattr.h>
 
 @interface CDFlippedView : NSView
 @end
@@ -37,6 +38,7 @@
 @property (nonatomic, strong) NSScrollView *tableScroll;
 @property (nonatomic, strong) NSScrollView *logScroll;
 @property (nonatomic, strong) NSView *logCard;
+@property (nonatomic, readonly) NSString *bundlePath;
 @property (nonatomic, strong) NSTextView *logView;
 @property (nonatomic, strong) NSButton *logToggle;
 @property (nonatomic, strong) NSTimer *pollTimer;
@@ -421,6 +423,8 @@
 }
 
 #pragma mark - 控件辅助
+
+- (NSString *)bundlePath { return NSBundle.mainBundle.bundlePath; }
 
 - (NSString *)versionString {
     return [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"1.3.0";
@@ -829,6 +833,47 @@
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{ [self refreshDrivesAndDisc:YES]; });
+}
+
+
+#pragma mark - 安装与权限提醒
+
+- (void)showInstallHelp:(id)sender {
+    (void)sender;
+    char value[256];
+    ssize_t size = getxattr(self.bundlePath.UTF8String, "com.apple.quarantine", value, sizeof(value), 0, 0);
+    BOOL quarantined = size >= 0;
+
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleInformational;
+    alert.messageText = @"安装与权限说明";
+    alert.informativeText = [NSString stringWithFormat:
+        @"%@\n\n1. 若提示「无法验证开发者」：去「系统设置 → 隐私与安全性 → 安全性」点「仍要打开」，或在终端运行下面这行命令（下方按钮可复制）：\nxattr -dr com.apple.quarantine \"/Applications/Extract CD.app\"\n\n2. 直读光驱或 Secure 抓轨若提示权限不足：点下方按钮打开「完全磁盘访问权限」，勾选「Extract CD」后重启软件。\n\n3. 通过 Homebrew 安装的用户：Cask 会自动完成去隔离。",
+        quarantined ? @"当前状态：检测到下载隔离标记。若刚下载完打不开属正常，软件未购买 Apple 付费公证。"
+                    : @"当前状态：未发现下载隔离标记，可直接双击打开。"];
+    [alert addButtonWithTitle:@"知道了"];
+    [alert addButtonWithTitle:@"复制去隔离命令"];
+    [alert addButtonWithTitle:@"打开权限设置"];
+    NSModalResponse response = [alert runModal];
+    if (response == NSAlertSecondButtonReturn) {
+        NSPasteboard *pb = NSPasteboard.generalPasteboard;
+        [pb clearContents];
+        [pb setString:@"xattr -dr com.apple.quarantine \"/Applications/Extract CD.app\"" forType:NSStringPboardType];
+        self.statusLabel.stringValue = @"去隔离命令已复制到剪贴板，在终端粘贴运行即可";
+        [self logLine:@"已复制去隔离命令到剪贴板" level:CDRipLogSuccess];
+    } else if (response == NSAlertThirdButtonReturn) {
+        NSURL *url = [NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"];
+        if (url) [[NSWorkspace sharedWorkspace] openURL:url];
+    }
+}
+
+- (void)checkFirstLaunchInstallNotice {
+    NSString *key = @"legacyInstallNoticeShownV1";
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:key]) return;
+    [[NSUserDefaults standardUserDefaults] setBool:YES forKey:key];
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{ [weakSelf showInstallHelp:nil]; });
 }
 
 #pragma mark - CD 播放

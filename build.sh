@@ -64,11 +64,11 @@ package_dmg() {
 appname = "Extract CD"
 volume_name = "${label}"
 format = "UDZO"
-files = ["${app}"]
+files = ["${app}", "${ROOT}/Support/首次打开必读.txt"]
 symlinks = {"Applications": "/Applications"}
 background = "${ROOT}/Support/dmg-background.png"
 icon = "${ROOT}/Support/AppIcon.icns"
-icon_locations = {"${display}.app": (160, 200), "Applications": (480, 200)}
+icon_locations = {"${display}.app": (160, 195), "Applications": (480, 195), "首次打开必读.txt": (320, 342)}
 window_rect = ((200, 140), (640, 400))
 default_view = "icon-view"
 show_status_bar = False
@@ -86,6 +86,7 @@ EOF
         rm -rf "$stage"
         mkdir -p "$stage"
         ditto "$app" "$stage/$display.app"
+        cp "${ROOT}/Support/首次打开必读.txt" "$stage/首次打开必读.txt"
         ln -s /Applications "$stage/Applications"
         echo "→ 打包 ${out}（普通布局，安装 dmgbuild 可获得背景）"
         hdiutil create -quiet -volname "$label" -srcfolder "$stage" \

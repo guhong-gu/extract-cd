@@ -13,7 +13,7 @@
 
 ![界面预览](docs/ui-light.png)
 
-> 1.7.0 起采用 Apple Music 风格界面；1.8.0 起 Secure 升级为 EAC 式多重读取校验；1.9.1 新增独立 CD 播放模块，1.9.2 起 Intel 版同样支持；1.9.3 修复独立播放器的 UI/UX 与状态同步问题；1.10.0 新增正在播放条、分栏设置与播放菜单/快捷键；1.11.0 支持直读流式播放（无需系统挂载）、系统完成通知、右键菜单与 Intel 界面统一。Intel / AppKit 版保留原生控件，并同步红色强调色。
+> 1.7.0 起采用 Apple Music 风格界面；1.8.0 起 Secure 升级为 EAC 式多重读取校验；1.9.1 新增独立 CD 播放模块，1.9.2 起 Intel 版同样支持；1.9.3 修复独立播放器的 UI/UX 与状态同步问题；1.10.0 新增正在播放条、分栏设置与播放菜单/快捷键；1.11.0 支持直读流式播放（无需系统挂载）、系统完成通知、右键菜单与 Intel 界面统一；1.12.0 新增安装提醒与 Homebrew 安装方式。Intel / AppKit 版保留原生控件，并同步红色强调色。
 
 ---
 
@@ -21,8 +21,8 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.11.0-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.11.0-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.12.0-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.12.0-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
@@ -82,18 +82,44 @@ Intel / AppKit 版（macOS 10.11+）：
 
 ---
 
-## 下载
+## 下载与安装
 
-按芯片分别提供 DMG 安装包（[Releases](https://github.com/guhong-gu/extract-cd/releases/latest)）：
+### 方式一：Homebrew 安装（推荐）
 
-| 你的 Mac | 下载 |
+一行命令安装（自动匹配 Apple Silicon / Intel 安装包，并自动处理首次打开拦截）：
+
+```bash
+brew install --cask guhong-gu/tap/extract-cd
+```
+
+升级与卸载：
+
+```bash
+brew upgrade --cask extract-cd
+brew uninstall --cask extract-cd
+```
+
+> Homebrew 软件源仓库：[guhong-gu/homebrew-tap](https://github.com/guhong-gu/homebrew-tap)。
+
+### 方式二：手动下载 DMG
+
+| 芯片 | 安装包 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.11.0-arm64.dmg` |
-| Intel | `ExtractCD-1.11.0-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `ExtractCD-1.12.0-arm64.dmg` |
+| Intel | `ExtractCD-1.12.0-x86_64.dmg` |
 
-打开 DMG，把 `Extract CD.app` 拖进 Applications 文件夹即可。DMG 带背景图、拖拽箭头和固定的图标位置，
-窗口左侧是 App、右侧是 Applications 快捷方式，卷本身也有独立图标。
-- 也可以从源码自行编译，见[从源码构建](#从源码构建)。
+打开 DMG，把 `Extract CD.app` 拖入 `Applications`，文件夹底部附有一份 `首次打开必读.txt`。
+
+> **首次打开提醒**：本软件开源免费，未购买 Apple 付费 Developer ID 证书做公证，首次双击可能提示「无法验证开发者」。
+> 任选一种方式放行即可：
+> 1. **系统设置**：「系统设置 → 隐私与安全性 → 安全性」里点击「仍要打开」；
+> 2. **终端命令**（最省事）：
+>    ```bash
+>    xattr -dr com.apple.quarantine "/Applications/Extract CD.app"
+>    ```
+> 软件内也有说明：顶部菜单「帮助 → 安装与权限说明…」可随时查看，并提供一键复制命令和直达权限设置按钮。
+>
+> **光驱直读权限**：如果使用「直接访问光驱」或「Secure」模式时提示权限不足，请在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」中勾选「Extract CD」并重启软件。
 
 ## 快速开始
 

@@ -86,7 +86,7 @@ final class AppModel: ObservableObject {
     private var lastDiscSignature: String = ""
 
     var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.11.0"
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.12.0"
     }
 
     init() {
@@ -640,6 +640,50 @@ final class AppModel: ObservableObject {
         return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.92])
     }
 
+
+
+    // MARK: - 安装与权限提醒
+
+    func showInstallHelp() {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "安装与权限说明"
+        let path = Bundle.main.bundleURL.path
+        let quarantined = getxattr(path, "com.apple.quarantine", nil, 0, 0, 0) >= 0
+        alert.informativeText = """
+        \(quarantined ? "当前状态：检测到下载隔离标记。若刚下载完打不开属正常，软件未购买 Apple 付费公证。" : "当前状态：未发现下载隔离标记，可直接双击打开。")
+
+        1. 若系统提示「无法验证开发者」：去「系统设置 → 隐私与安全性 → 安全性」点「仍要打开」，或在终端运行下面这行命令（下方按钮可复制）：
+        xattr -dr com.apple.quarantine "/Applications/Extract CD.app"
+
+        2. 直读光驱或 Secure 抓轨若提示权限不足：点下方按钮打开「完全磁盘访问权限」，勾选「Extract CD」后重启软件。
+
+        3. 通过 Homebrew 安装的用户：Cask 会自动完成去隔离，命令为：
+        brew install --cask guhong-gu/tap/extract-cd
+        """
+        alert.addButton(withTitle: "知道了")
+        alert.addButton(withTitle: "复制去隔离命令")
+        alert.addButton(withTitle: "打开权限设置")
+        let response = alert.runModal()
+        if response == .alertSecondButtonReturn {
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setString("xattr -dr com.apple.quarantine \"/Applications/Extract CD.app\"", forType: .string)
+            banner = Banner(kind: .info, text: "去隔离命令已复制，打开「终端」粘贴回车即可。")
+            log(.success, "已复制去隔离命令到剪贴板")
+        } else if response == .alertThirdButtonReturn {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+    }
+
+    func checkFirstLaunchInstallNotice() {
+        let key = "installNoticeShownV1"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        showInstallHelp()
+    }
 
     // MARK: - CD 播放窗口
 

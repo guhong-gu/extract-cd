@@ -588,9 +588,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         self.window = window
 
-        if options.snapshotPath == nil {
+        if options.snapshotPath == nil && options.snapshotPlayerPath == nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 self.updates.autoCheckIfNeeded()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                self.model.checkFirstLaunchInstallNotice()
             }
         }
 
@@ -773,6 +776,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
 
+        let helpItem = NSMenuItem()
+        let helpMenu = NSMenu(title: "帮助")
+        helpItem.submenu = helpMenu
+        mainMenu.addItem(helpItem)
+        let installHelp = NSMenuItem(title: "安装与权限说明…", action: #selector(showInstallHelpMenu), keyEquivalent: "")
+        installHelp.target = self
+        helpMenu.addItem(installHelp)
+        let brewHelp = NSMenuItem(title: "Homebrew 安装说明…", action: #selector(openBrewHelp), keyEquivalent: "")
+        brewHelp.target = self
+        helpMenu.addItem(brewHelp)
+        helpMenu.addItem(.separator())
+        let projectPage = NSMenuItem(title: "项目主页与更新…", action: #selector(openProjectPage), keyEquivalent: "")
+        projectPage.target = self
+        helpMenu.addItem(projectPage)
+        NSApp.helpMenu = helpMenu
+
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: "窗口")
         windowItem.submenu = windowMenu
@@ -808,6 +827,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc private func openSettings() { model.showSettings = true }
     @objc private func showPlayerModule() { model.showPlayerWindow() }
+    @objc private func showInstallHelpMenu() { model.showInstallHelp() }
+    @objc private func openBrewHelp() {
+        if let url = URL(string: "https://github.com/guhong-gu/homebrew-tap") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+    @objc private func openProjectPage() {
+        if let url = URL(string: "https://github.com/guhong-gu/extract-cd") {
+            NSWorkspace.shared.open(url)
+        }
+    }
     @objc private func togglePlayback() { model.player.togglePlayback() }
     @objc private func previousTrack() { model.player.previous() }
     @objc private func nextTrack() { model.player.next() }
