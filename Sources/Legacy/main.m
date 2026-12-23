@@ -26,6 +26,10 @@ static NSMutableDictionary *CDParseArguments(NSArray<NSString *> *arguments) {
             options[@"selftestPlayer"] = arguments[++i];
         } else if ([arg isEqualToString:@"--format"] && i + 1 < arguments.count) {
             options[@"format"] = arguments[++i];
+        } else if ([arg isEqualToString:@"--install-update"]) {
+            options[@"installUpdate"] = @YES;
+        } else if ([arg isEqualToString:@"--selftest-update"]) {
+            options[@"selftestUpdate"] = @YES;
         } else if ([arg isEqualToString:@"--check-update"]) {
             options[@"checkUpdate"] = @YES;
         } else if ([arg isEqualToString:@"--check-update-json"] && i + 1 < arguments.count) {
@@ -206,6 +210,69 @@ static int CDRunVersionTest(void) {
     }
     printf(failed == 0 ? "VERSION TEST OK\n" : "VERSION TEST FAILED\n");
     return failed == 0 ? 0 : 1;
+}
+
+
+@interface CDTestUpdateDelegate : NSObject <CDUpdateDelegate>
+@property (nonatomic) BOOL startedInstalling;
+@property (nonatomic) BOOL finished;
+@property (nonatomic, copy) NSString *lastStatus;
+@end
+@implementation CDTestUpdateDelegate
+- (void)updateInstalling:(BOOL)installing {
+    if (installing) self.startedInstalling = YES;
+    else if (self.startedInstalling) self.finished = YES;
+}
+- (void)updateStatusChanged:(NSString *)status {
+    self.lastStatus = status;
+}
+@end
+
+static int CDRunInstallUpdate(NSString *currentVersion) {
+    [NSApplication sharedApplication];
+    CDUpdateManager *manager = [[CDUpdateManager alloc] init];
+    if (currentVersion.length) manager.versionOverride = currentVersion;
+    CDTestUpdateDelegate *watch = [[CDTestUpdateDelegate alloc] init];
+    manager.delegate = watch;
+
+    [manager checkManual:YES];
+    CDRunLoopUntil(^BOOL { return !manager.isChecking; }, 60);
+    if (!manager.availableVersion) {
+        printf("install failed: 没有可用的新版本 (%s)\n", manager.status.UTF8String);
+        return 1;
+    }
+    printf("found update: %s asset=%s\n", manager.availableVersion.UTF8String, manager.availableAssetName.UTF8String);
+    fflush(stdout);
+
+    NSString *expectedVersion = [manager.availableVersion copy];
+    NSString *targetBundle = [[NSBundle mainBundle] bundlePath];
+    [manager installUpdate];
+    watch.startedInstalling = NO; // installUpdate 同步置 installing=YES 并通过 delegate 回调，若未回调则手动标记
+    NSRunLoop *loop = [NSRunLoop mainRunLoop];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:300];
+    while ([[NSDate date] compare:deadline] == NSOrderedAscending) {
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[targetBundle stringByAppendingPathComponent:@"Contents/Info.plist"]];
+        NSString *onDisk = info[@"CFBundleShortVersionString"];
+        if ([onDisk isEqualToString:expectedVersion]) {
+            // 等替换脚本收尾清理完成
+            [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:2.0]];
+            printf("INSTALL UPDATE OK %s\n", onDisk.UTF8String);
+            fflush(stdout);
+            return 0;
+        }
+        // 失败信号：status 变成错误文案
+        NSString *st = manager.status ?: @"";
+        if ([st hasPrefix:@"解压"] || [st hasPrefix:@"挂载"] || [st hasPrefix:@"下载失败"] ||
+            [st hasPrefix:@"安装包"] || [st hasPrefix:@"保存安装包"] || [st hasPrefix:@"没有写入权限"]) {
+            printf("install failed: %s\n", st.UTF8String);
+            fflush(stdout);
+            return 1;
+        }
+        [loop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+    }
+    printf("install timed out: %s\n", manager.status.UTF8String);
+    fflush(stdout);
+    return 1;
 }
 
 static int CDRunCheckUpdate(NSDictionary *options) {
@@ -467,6 +534,9 @@ int main(int argc, const char *argv[]) {
         }
         if (options[@"selftestPlayer"]) {
             return CDRunPlayerTest(options[@"selftestPlayer"]);
+        }
+        if (options[@"installUpdate"]) {
+            return CDRunInstallUpdate(options[@"currentVersion"]);
         }
         if (options[@"checkUpdate"]) {
             return CDRunCheckUpdate(options);

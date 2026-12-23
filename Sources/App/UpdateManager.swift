@@ -212,17 +212,37 @@ final class UpdateManager: ObservableObject {
                 self.progressObservation?.invalidate()
                 self.progressObservation = nil
             }
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let prepared = try Self.prepareBundle(zip: temporaryURL, version: info.version)
-                    DispatchQueue.main.async {
-                        self.installPrepared(prepared, info: info)
+            // URLSession 会在回调返回后删除 temporaryURL，必须在返回前同步搬到我们自己的目录
+            let work = FileManager.default.temporaryDirectory
+                .appendingPathComponent("cdripper-download-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+                let ext = (info.assetName as NSString).pathExtension
+                let localName = ext.isEmpty ? "package.dmg" : "\(info.assetName)"
+                let localArchive = work.appendingPathComponent(localName.isEmpty ? "package.dmg" : localName)
+                try FileManager.default.moveItem(at: temporaryURL, to: localArchive)
+
+                DispatchQueue.global(qos: .userInitiated).async {
+                    defer { try? FileManager.default.removeItem(at: work) }
+                    do {
+                        let prepared = try Self.prepareBundle(zip: localArchive,
+                                                               assetName: info.assetName,
+                                                               version: info.version,
+                                                               cleanupWork: true)
+                        DispatchQueue.main.async {
+                            self.installPrepared(prepared.app, payloadDirectory: prepared.workDir, info: info)
+                        }
+                    } catch {
+                        DispatchQueue.main.async {
+                            self.isInstalling = false
+                            self.status = error.localizedDescription
+                        }
                     }
-                } catch {
-                    DispatchQueue.main.async {
-                        self.isInstalling = false
-                        self.status = error.localizedDescription
-                    }
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    self.isInstalling = false
+                    self.status = "保存安装包失败：\(error.localizedDescription)"
                 }
             }
         }
@@ -243,8 +263,11 @@ final class UpdateManager: ObservableObject {
                               downloadURL: url, pageURL: nil)
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let prepared = try Self.prepareBundle(zip: url, version: version)
-                DispatchQueue.main.async { self.installPrepared(prepared, info: info) }
+                let prepared = try Self.prepareBundle(zip: url, assetName: url.lastPathComponent,
+                                                      version: version, cleanupWork: true)
+                DispatchQueue.main.async {
+                    self.installPrepared(prepared.app, payloadDirectory: prepared.workDir, info: info)
+                }
             } catch {
                 DispatchQueue.main.async {
                     self.isInstalling = false
@@ -254,7 +277,7 @@ final class UpdateManager: ObservableObject {
         }
     }
 
-    private func installPrepared(_ newApp: URL, info: UpdateInfo) {
+    private func installPrepared(_ newApp: URL, payloadDirectory: URL, info: UpdateInfo) {
         let target = Bundle.main.bundleURL
         guard target.pathExtension == "app" else {
             isInstalling = false
@@ -273,15 +296,45 @@ final class UpdateManager: ObservableObject {
         status = "正在安装 \(info.version)，应用会自动重启…"
         let script = """
         #!/bin/bash
+        set -u
         TARGET="$1"
         NEW="$2"
         PID="$3"
+        PAYLOAD_DIR="$4"
+        STAGE="${TARGET}.new-update"
+        BACKUP="${TARGET}.old-update"
+        cleanup() {
+            rm -rf "$STAGE" "$BACKUP"
+            [ -d "$PAYLOAD_DIR" ] && rm -rf "$PAYLOAD_DIR"
+            rm -f "$0"
+        }
+        trap cleanup EXIT
+
         sleep 0.8
         while kill -0 "$PID" 2>/dev/null; do sleep 0.3; done
-        rm -rf "$TARGET"
-        /usr/bin/ditto "$NEW" "$TARGET"
-        /usr/bin/xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null
-        if [ -z "$CDRIPPER_NO_RELAUNCH" ]; then
+
+        # 准备可写副本（兼容从只读 DMG 拷出的只读目录）
+        chmod -R u+w "$NEW" 2>/dev/null || true
+        rm -rf "$STAGE" "$BACKUP"
+        if ! /usr/bin/ditto "$NEW" "$STAGE"; then
+            /usr/bin/logger "Extract CD 更新失败：复制新包到暂存目录失败"
+            exit 1
+        fi
+        /usr/bin/xattr -dr com.apple.quarantine "$STAGE" 2>/dev/null || true
+
+        # 先备份旧包，替换成功后再删除，失败则回滚
+        if [ -d "$TARGET" ]; then
+            chmod -R u+w "$TARGET" 2>/dev/null || true
+            mv "$TARGET" "$BACKUP" || exit 1
+        fi
+        if mv "$STAGE" "$TARGET"; then
+            rm -rf "$BACKUP"
+        else
+            [ -d "$BACKUP" ] && mv "$BACKUP" "$TARGET"
+            exit 1
+        fi
+
+        if [ -z "${CDRIPPER_NO_RELAUNCH:-}" ]; then
             /usr/bin/open "$TARGET"
         fi
         """
@@ -299,7 +352,7 @@ final class UpdateManager: ObservableObject {
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [scriptURL.path, target.path, newApp.path, String(ProcessInfo.processInfo.processIdentifier)]
+        process.arguments = [scriptURL.path, target.path, newApp.path, String(ProcessInfo.processInfo.processIdentifier), payloadDirectory.path]
         do {
             try process.run()
         } catch {
@@ -313,54 +366,95 @@ final class UpdateManager: ObservableObject {
         }
     }
 
-    private nonisolated static func prepareBundle(zip: URL, version: String) throws -> URL {
+    /// 从安装包（DMG 或 ZIP，文件名扩展名可能缺失或叫 .tmp）提取 App。
+    nonisolated static func prepareBundle(zip: URL, assetName: String, version: String, cleanupWork: Bool = true) throws -> (app: URL, workDir: URL) {
         let work = FileManager.default.temporaryDirectory
             .appendingPathComponent("cdripper-update-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-
-        if zip.pathExtension.lowercased() == "dmg" {
-            try mountAndCopy(dmg: zip, into: work)
-        } else {
-            let result = Shell.run("/usr/bin/ditto", ["-x", "-k", zip.path, work.path], timeout: 180)
-            guard result.succeeded else {
-                throw UpdateError.message("解压安装包失败：\(result.output)")
+        do {
+            let zipLike = isZipFile(zip)
+            if !zipLike {
+                // 默认 DMG（发行包主体是 DMG）；挂载失败再尝试 ZIP 兜底
+                if (try? mountAndCopy(dmg: zip, into: work)) != nil {
+                    // mounted
+                } else {
+                    try extractZip(zip: zip, into: work)
+                }
+            } else {
+                do {
+                    try extractZip(zip: zip, into: work)
+                } catch {
+                    try mountAndCopy(dmg: zip, into: work)
+                }
             }
+        } catch {
+            if cleanupWork { try? FileManager.default.removeItem(at: work) }
+            throw error
         }
 
         guard let app = findApp(in: work) else {
-            throw UpdateError.message("安装包中找不到 CDRipper.app")
+            if cleanupWork { try? FileManager.default.removeItem(at: work) }
+            throw UpdateError.message("安装包中找不到 App（Extract CD.app）")
         }
 
         let plist = app.appendingPathComponent("Contents/Info.plist")
         guard let dictionary = NSDictionary(contentsOf: plist),
-              let bundleVersion = dictionary["CFBundleShortVersionString"] as? String else {
+              let bundleVersion = (dictionary["CFBundleShortVersionString"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+            if cleanupWork { try? FileManager.default.removeItem(at: work) }
             throw UpdateError.message("安装包缺少版本信息")
         }
         guard bundleVersion == version else {
+            if cleanupWork { try? FileManager.default.removeItem(at: work) }
             throw UpdateError.message("安装包版本（\(bundleVersion)）与发布版本（\(version)）不一致")
         }
-        return app
+        // 若当前工作目录直接包含 .app，把整个 work 目录作为 payloadDirectory 交给安装脚本在完成后清理
+        return (app, work)
+    }
+
+    private nonisolated static func isZipFile(_ url: URL) -> Bool {
+        if let handle = try? FileHandle(forReadingFrom: url) {
+            defer { try? handle.close() }
+            if let head = try? handle.read(upToCount: 4), head.count == 4 {
+                return head[0] == 0x50 && head[1] == 0x4B && (head[2] == 3 || head[2] == 5 || head[2] == 7)
+            }
+        }
+        return url.pathExtension.lowercased() == "zip"
+    }
+
+    private nonisolated static func extractZip(zip: URL, into work: URL) throws {
+        let zipDir = work.appendingPathComponent("zip-extracted", isDirectory: true)
+        try FileManager.default.createDirectory(at: zipDir, withIntermediateDirectories: true)
+        let result = Shell.run("/usr/bin/ditto", ["-x", "-k", zip.path, zipDir.path], timeout: 180)
+        guard result.succeeded else {
+            throw UpdateError.message("解压安装包失败：\(result.output)")
+        }
     }
 
     private nonisolated static func mountAndCopy(dmg: URL, into work: URL) throws {
-        let mountPoint = work.appendingPathComponent("mnt", isDirectory: true)
+        let mountPoint = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cdripper-mnt-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
+        defer {
+            _ = Shell.run("/usr/bin/hdiutil", ["detach", mountPoint.path, "-force"], timeout: 60)
+            try? FileManager.default.removeItem(at: mountPoint)
+        }
 
         let attach = Shell.run("/usr/bin/hdiutil",
-                               ["attach", "-nobrowse", "-readonly", "-mountpoint", mountPoint.path, dmg.path],
+                               ["attach", "-nobrowse", "-readonly", "-noverify", "-mountpoint", mountPoint.path, dmg.path],
                                timeout: 120)
         guard attach.succeeded else {
             throw UpdateError.message("挂载 DMG 失败：\(attach.output)")
         }
-        defer {
-            _ = Shell.run("/usr/bin/hdiutil", ["detach", mountPoint.path, "-force"], timeout: 60)
-        }
 
         guard let mountedApp = findApp(in: mountPoint) else {
-            throw UpdateError.message("DMG 中找不到 CDRipper.app")
+            throw UpdateError.message("DMG 中找不到 Extract CD.app")
         }
-        let copy = work.appendingPathComponent("CDRipper.app")
-        try FileManager.default.copyItem(at: mountedApp, to: copy)
+        let copy = work.appendingPathComponent(mountedApp.lastPathComponent)
+        let ditto = Shell.run("/usr/bin/ditto", [mountedApp.path, copy.path], timeout: 180)
+        guard ditto.succeeded else {
+            throw UpdateError.message("从 DMG 复制 App 失败：\(ditto.output)")
+        }
+        _ = Shell.run("/bin/chmod", ["-R", "u+w", copy.path], timeout: 60)
     }
 
     private nonisolated static func findApp(in directory: URL) -> URL? {
@@ -368,7 +462,10 @@ final class UpdateManager: ObservableObject {
                                                         includingPropertiesForKeys: [.isDirectoryKey],
                                                         options: [.skipsHiddenFiles])
         while let item = enumerator?.nextObject() as? URL {
-            if item.pathExtension == "app" { return item }
+            if item.pathExtension == "app",
+               FileManager.default.fileExists(atPath: item.appendingPathComponent("Contents/Info.plist").path) {
+                return item
+            }
         }
         return nil
     }
@@ -385,12 +482,17 @@ final class UpdateManager: ObservableObject {
            !forced.isEmpty {
             return forced.lowercased().contains("arm")
         }
-        var value: Int32 = 0
+        var translated: Int32 = 0
         var size = MemoryLayout<Int32>.size
-        if sysctlbyname("hw.optional.arm64", &value, &size, nil, 0) == 0 {
-            return value == 1
+        if sysctlbyname("sysctl.proc_translated", &translated, &size, nil, 0) == 0, translated == 1 {
+            return false
         }
-        return false
+        var sysinfo = utsname()
+        uname(&sysinfo)
+        let machine = withUnsafeBytes(of: &sysinfo.machine) { raw in
+            String(cString: raw.bindMemory(to: CChar.self).baseAddress!)
+        }
+        return machine == "arm64"
     }
 
     nonisolated static var architectureToken: String {

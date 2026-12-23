@@ -13,7 +13,7 @@
 
 ![界面预览](docs/ui-light.png)
 
-> 1.7.0 起采用 Apple Music 风格界面；1.8.0 起 Secure 升级为 EAC 式多重读取校验；1.9.1 新增独立 CD 播放模块，1.9.2 起 Intel 版同样支持；1.9.3 修复独立播放器的 UI/UX 与状态同步问题；1.10.0 新增正在播放条、分栏设置与播放菜单/快捷键；1.11.0 支持直读流式播放（无需系统挂载）、系统完成通知、右键菜单与 Intel 界面统一；1.12.0 新增安装提醒与 Homebrew 安装方式。Intel / AppKit 版保留原生控件，并同步红色强调色。
+> 1.7.0 起采用 Apple Music 风格界面；1.8.0 起 Secure 升级为 EAC 式多重读取校验；1.9.1 新增独立 CD 播放模块，1.9.2 起 Intel 版同样支持；1.9.3 修复独立播放器的 UI/UX 与状态同步问题；1.10.0 新增正在播放条、分栏设置与播放菜单/快捷键；1.11.0 支持直读流式播放（无需系统挂载）、系统完成通知、右键菜单与 Intel 界面统一；1.12.0 新增安装提醒与 Homebrew 安装方式；1.12.1 修复自动更新把 DMG 当压缩包解压导致失败的问题。Intel / AppKit 版保留原生控件，并同步红色强调色。
 
 ---
 
@@ -21,8 +21,8 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.12.0-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.12.0-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.12.1-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.12.1-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
@@ -105,8 +105,8 @@ brew uninstall --cask extract-cd
 
 | 芯片 | 安装包 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.12.0-arm64.dmg` |
-| Intel | `ExtractCD-1.12.0-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `ExtractCD-1.12.1-arm64.dmg` |
+| Intel | `ExtractCD-1.12.1-x86_64.dmg` |
 
 打开 DMG，把 `Extract CD.app` 拖入 `Applications`，文件夹底部附有一份 `首次打开必读.txt`。
 

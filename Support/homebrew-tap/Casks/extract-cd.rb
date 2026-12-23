@@ -1,14 +1,14 @@
 cask "extract-cd" do
-  version "1.12.0"
+  version "1.12.1"
 
   on_arm do
-    sha256 "07ddf69752353384076a8bb4f066eec8ad5a9a2f9df2a171651eda8c44db3550"
+    sha256 "ffb4c4fcd1c44763eb203b9c540063343c31cf3d7fc374e3719dffcd76194947"
     url "https://github.com/guhong-gu/extract-cd/releases/download/v#{version}/ExtractCD-#{version}-arm64.dmg"
     depends_on macos: :big_sur
   end
 
   on_intel do
-    sha256 "9f5f95807f115bdcf816fc5a7cecbb35a1b9e15999c5853aa36d90e865624dc6"
+    sha256 "36bc6b1f545f1f7cbf18b6fdc54bef155abcaeccf2a155530b37ce31c93a1c8f"
     url "https://github.com/guhong-gu/extract-cd/releases/download/v#{version}/ExtractCD-#{version}-x86_64.dmg"
     depends_on macos: :el_capitan
   end

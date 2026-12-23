@@ -154,8 +154,78 @@ enum VersionSelfTest {
                 failed += 1
             }
         }
+        // 离线解包回归测试：覆盖 URLSession 临时文件（无 .dmg 后缀）与 DMG/zip
+        var unpackFailed = 0
+        let fm = FileManager.default
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("cdripper-unpack-test-\(UUID().uuidString)")
+        try? fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        func makeDummyApp(in dir: URL, name: String, version: String) -> URL {
+            let app = dir.appendingPathComponent(name)
+            try? fm.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+            let plist: [String: Any] = ["CFBundleShortVersionString": version, "CFBundleIdentifier": "test.dummy"]
+            (plist as NSDictionary).write(to: app.appendingPathComponent("Contents/Info.plist"), atomically: true)
+            return app
+        }
+
+        // 1) 用真实 DMG 改名为 .tmp 测试（完全还原线上失败现场）
+        let dmgStage = tmp.appendingPathComponent("dmgstage")
+        try? fm.createDirectory(at: dmgStage, withIntermediateDirectories: true)
+        _ = makeDummyApp(in: dmgStage, name: "Extract CD.app", version: "9.9.9")
+        let realDMG = tmp.appendingPathComponent("real.dmg")
+        let createDMG = Shell.run("/usr/bin/hdiutil", ["create", "-quiet", "-volname", "TestDMG", "-srcfolder", dmgStage.path, "-format", "UDZO", realDMG.path], timeout: 60)
+        if createDMG.succeeded {
+            let tmpNamedDMG = tmp.appendingPathComponent("CFNetworkDownload_ABCD1234.tmp")
+            try? fm.copyItem(at: realDMG, to: tmpNamedDMG)
+            if let prepared = try? UpdateManager.prepareBundle(zip: tmpNamedDMG, assetName: "", version: "9.9.9", cleanupWork: true) {
+                if (NSDictionary(contentsOf: prepared.app.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String) == "9.9.9" {
+                    print("DMG (.tmp 后缀) 解包通过")
+                } else { unpackFailed += 1 }
+            } else {
+                print("UPDATE UNPACK TEST FAILED: DMG 改名为 .tmp 后解包失败")
+                unpackFailed += 1
+            }
+        } else {
+            print("UPDATE UNPACK TEST FAILED: 创建测试 DMG 失败")
+            unpackFailed += 1
+        }
+
+        // 2) zip 改名为 .tmp 测试
+        let zipStage = tmp.appendingPathComponent("zipstage")
+        try? fm.createDirectory(at: zipStage, withIntermediateDirectories: true)
+        _ = makeDummyApp(in: zipStage, name: "Extract CD.app", version: "8.8.8")
+        let realZip = tmp.appendingPathComponent("real.zip")
+        if Shell.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", zipStage.appendingPathComponent("Extract CD.app").path, realZip.path], timeout: 60).succeeded {
+            let tmpNamedZip = tmp.appendingPathComponent("zipfile.tmp")
+            try? fm.copyItem(at: realZip, to: tmpNamedZip)
+            if (try? UpdateManager.prepareBundle(zip: tmpNamedZip, assetName: "", version: "8.8.8", cleanupWork: true)) != nil {
+                print("ZIP (.tmp 后缀) 解包通过")
+            } else {
+                print("UPDATE UNPACK TEST FAILED: zip .tmp 解包失败")
+                unpackFailed += 1
+            }
+        }
+
+        // 3) 版本号不匹配应报版本不一致而非解压错误
+        if Shell.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", zipStage.appendingPathComponent("Extract CD.app").path, tmp.appendingPathComponent("v.zip").path], timeout: 60).succeeded {
+            do {
+                _ = try UpdateManager.prepareBundle(zip: tmp.appendingPathComponent("v.zip"), assetName: "v.zip", version: "7.7.7", cleanupWork: true)
+                print("UPDATE UNPACK TEST FAILED: 版本不一致未被拦截")
+                unpackFailed += 1
+            } catch {
+                if error.localizedDescription.contains("不一致") {
+                    print("版本不一致拦截通过")
+                } else {
+                    print("UPDATE UNPACK TEST FAILED: 错误类型不对 \(error.localizedDescription)")
+                    unpackFailed += 1
+                }
+            }
+        }
+
+        print(unpackFailed == 0 ? "UPDATE UNPACK TEST OK" : "UPDATE UNPACK TEST FAILED (\(unpackFailed))")
         print(failed == 0 ? "VERSION TEST OK" : "VERSION TEST FAILED (\(failed))")
-        return failed == 0 ? 0 : 1
+        return (failed == 0 && unpackFailed == 0) ? 0 : 1
     }
 }
 
@@ -875,10 +945,10 @@ if launchOptions.installUpdate {
             print("installing local package \(zipPath) as \(version) into \(Bundle.main.bundleURL.path)")
             manager.installLocalArchive(at: URL(fileURLWithPath: zipPath), version: version)
             let deadline = Date().addingTimeInterval(120)
-            while Date() < deadline {
+            while manager.isInstalling && Date() < deadline {
                 RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.2))
             }
-            print("local install timed out: \(manager.status)")
+            print("local install failed or timed out: \(manager.status)")
             exitCode = 1
             return
         }
@@ -890,10 +960,11 @@ if launchOptions.installUpdate {
         print("installing \(info.version) into \(Bundle.main.bundleURL.path)")
         manager.install(info)
         let deadline = Date().addingTimeInterval(240)
-        while Date() < deadline {
+        while manager.isInstalling && Date() < deadline {
             RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.2))
         }
-        print("install timed out: \(manager.status)")
+        RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.3))
+        print("install failed or timed out: \(manager.status)")
         exitCode = 1
     }
     exit(exitCode)

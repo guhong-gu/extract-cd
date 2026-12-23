@@ -1,6 +1,7 @@
 #import "CDUpdateManager.h"
 #import <AppKit/AppKit.h>
 #import <sys/sysctl.h>
+#include <sys/utsname.h>
 
 static NSString *const kCDUpdateRepository = @"guhong-gu/extract-cd";
 
@@ -282,60 +283,119 @@ didFinishDownloadingToURL:(NSURL *)location {
     });
 }
 
+- (BOOL)runTool:(NSString *)tool args:(NSArray<NSString *> *)args output:(NSString **)outOutput timeout:(NSTimeInterval)timeout {
+    NSTask *task = [[NSTask alloc] init];
+    task.launchPath = tool;
+    task.arguments = args;
+    NSPipe *pipe = [NSPipe pipe];
+    task.standardOutput = pipe;
+    task.standardError = pipe;
+    @try { [task launch]; } @catch (NSException *e) { return NO; }
+    // 输出很小（KB 级），先读完避免管道缓冲满导致死锁
+    NSData *data = [[pipe fileHandleForReading] readDataToEndOfFile];
+    [task waitUntilExit];
+    if (outOutput) {
+        NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
+        text = [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if (text.length > 400) text = [text substringFromIndex:text.length - 400];
+        *outOutput = text;
+    }
+    return task.terminationStatus == 0;
+}
+
+- (BOOL)isZipArchive:(NSString *)path {
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
+    NSData *head = [handle readDataOfLength:4];
+    [handle closeFile];
+    if (head.length == 4) {
+        const uint8_t *b = head.bytes;
+        return b[0] == 0x50 && b[1] == 0x4B && (b[2] == 3 || b[2] == 5 || b[2] == 7);
+    }
+    return [[path.pathExtension lowercaseString] isEqualToString:@"zip"];
+}
+
 - (NSString *)extractAppFromArchive:(NSString *)archive error:(NSError **)error {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *work = [NSTemporaryDirectory() stringByAppendingPathComponent:
                       [NSString stringWithFormat:@"cdripper-extract-%@", NSUUID.UUID.UUIDString]];
     [fm createDirectoryAtPath:work withIntermediateDirectories:YES attributes:nil error:NULL];
 
-    if ([archive.pathExtension.lowercaseString isEqualToString:@"dmg"]) {
-        NSString *mount = [work stringByAppendingPathComponent:@"mnt"];
-        [fm createDirectoryAtPath:mount withIntermediateDirectories:YES attributes:nil error:NULL];
-        NSTask *attach = [[NSTask alloc] init];
-        attach.launchPath = @"/usr/bin/hdiutil";
-        attach.arguments = @[@"attach", @"-nobrowse", @"-readonly", @"-mountpoint", mount, archive];
-        NSPipe *pipe = [NSPipe pipe];
-        attach.standardOutput = pipe;
-        attach.standardError = pipe;
-        @try { [attach launch]; } @catch (NSException *e) {}
-        [attach waitUntilExit];
-        if (attach.terminationStatus != 0) {
-            if (error) *error = [NSError errorWithDomain:@"CDUpdate" code:1
-                                               userInfo:@{NSLocalizedDescriptionKey: @"挂载 DMG 失败"}];
-            return nil;
-        }
-        NSString *app = [self findAppInDirectory:work];
-        NSString *copy = [work stringByAppendingPathComponent:@"CDRipper.app"];
-        if (app) {
-            [fm copyItemAtPath:app toPath:copy error:NULL];
-        }
-        NSTask *detach = [[NSTask alloc] init];
-        detach.launchPath = @"/usr/bin/hdiutil";
-        detach.arguments = @[@"detach", mount, @"-force"];
-        @try { [detach launch]; } @catch (NSException *e) {}
-        [detach waitUntilExit];
-        if (!app) {
-            if (error) *error = [NSError errorWithDomain:@"CDUpdate" code:2
-                                               userInfo:@{NSLocalizedDescriptionKey: @"DMG 中找不到 App"}];
-            return nil;
-        }
-        return copy;
+    NSError *firstError = nil;
+    NSString *found = nil;
+    if ([self isZipArchive:archive]) {
+        found = [self extractZip:archive into:work error:error];
+    } else {
+        found = [self extractDMG:archive into:work error:&firstError];
+        if (!found) found = [self extractZip:archive into:work error:error];
+        if (found == nil && firstError && error && !*error) *error = firstError;
     }
-
-    NSTask *ditto = [[NSTask alloc] init];
-    ditto.launchPath = @"/usr/bin/ditto";
-    ditto.arguments = @[@"-x", @"-k", archive, work];
-    @try { [ditto launch]; } @catch (NSException *e) {}
-    [ditto waitUntilExit];
-    if (ditto.terminationStatus != 0) {
-        if (error) *error = [NSError errorWithDomain:@"CDUpdate" code:3
-                                           userInfo:@{NSLocalizedDescriptionKey: @"解压安装包失败"}];
+    if (!found) {
+        [fm removeItemAtPath:work error:NULL];
         return nil;
     }
-    NSString *app = [self findAppInDirectory:work];
+    return found;
+}
+
+- (NSString *)extractDMG:(NSString *)dmg into:(NSString *)work error:(NSError **)error {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *mount = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                       [NSString stringWithFormat:@"cdripper-mnt-%@", NSUUID.UUID.UUIDString]];
+    [fm createDirectoryAtPath:mount withIntermediateDirectories:YES attributes:nil error:NULL];
+
+    NSString *attachOut = @"";
+    BOOL mounted = [self runTool:@"/usr/bin/hdiutil"
+                            args:@[@"attach", @"-nobrowse", @"-readonly", @"-noverify",
+                                   @"-mountpoint", mount, dmg]
+                          output:&attachOut timeout:120];
+    if (!mounted) {
+        [fm removeItemAtPath:mount error:NULL];
+        if (error) *error = [NSError errorWithDomain:@"CDUpdate" code:1
+                                            userInfo:@{NSLocalizedDescriptionKey:
+                                                [NSString stringWithFormat:@"挂载 DMG 失败：%@", attachOut]}];
+        return nil;
+    }
+
+    NSString *app = [self findAppInDirectory:mount];
+    NSString *copy = nil;
+    NSString *copyOut = @"";
+    if (app) {
+        copy = [work stringByAppendingPathComponent:app.lastPathComponent];
+        if (![self runTool:@"/usr/bin/ditto" args:@[app, copy] output:&copyOut timeout:180]) {
+            copy = nil;
+        } else {
+            [self runTool:@"/bin/chmod" args:@[@"-R", @"u+w", copy] output:nil timeout:60];
+        }
+    }
+
+    [self runTool:@"/usr/bin/hdiutil" args:@[@"detach", mount, @"-force"] output:nil timeout:60];
+    [fm removeItemAtPath:mount error:NULL];
+
+    if (!copy) {
+        if (error) *error = [NSError errorWithDomain:@"CDUpdate" code:2
+                                            userInfo:@{NSLocalizedDescriptionKey:
+                                                app ? [NSString stringWithFormat:@"从 DMG 复制 App 失败：%@", copyOut]
+                                                    : @"DMG 中找不到 Extract CD.app"}];
+        return nil;
+    }
+    return copy;
+}
+
+- (NSString *)extractZip:(NSString *)zip into:(NSString *)work error:(NSError **)error {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *dir = [work stringByAppendingPathComponent:@"zip-extracted"];
+    [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+    NSString *out = @"";
+    BOOL ok = [self runTool:@"/usr/bin/ditto" args:@[@"-x", @"-k", zip, dir] output:&out timeout:180];
+    if (!ok) {
+        if (error) *error = [NSError errorWithDomain:@"CDUpdate" code:3
+                                            userInfo:@{NSLocalizedDescriptionKey:
+                                                [NSString stringWithFormat:@"解压安装包失败：%@", out]}];
+        return nil;
+    }
+    NSString *app = [self findAppInDirectory:dir];
     if (!app && error) {
         *error = [NSError errorWithDomain:@"CDUpdate" code:4
-                                 userInfo:@{NSLocalizedDescriptionKey: @"安装包中找不到 App"}];
+                                 userInfo:@{NSLocalizedDescriptionKey: @"安装包中找不到 Extract CD.app"}];
     }
     return app;
 }
@@ -343,8 +403,14 @@ didFinishDownloadingToURL:(NSURL *)location {
 - (NSString *)findAppInDirectory:(NSString *)directory {
     NSDirectoryEnumerator *enumerator = [[NSFileManager defaultManager] enumeratorAtPath:directory];
     for (NSString *entry in enumerator) {
+        if ([entry.lastPathComponent isEqualToString:@"mnt"]) {
+            [enumerator skipDescendants];
+            continue;
+        }
         if ([entry.pathExtension isEqualToString:@"app"]) {
-            return [directory stringByAppendingPathComponent:entry];
+            NSString *full = [directory stringByAppendingPathComponent:entry];
+            NSString *plist = [full stringByAppendingPathComponent:@"Contents/Info.plist"];
+            if ([[NSFileManager defaultManager] fileExistsAtPath:plist]) return full;
         }
     }
     return nil;
@@ -361,16 +427,26 @@ didFinishDownloadingToURL:(NSURL *)location {
     }
 
     [self setStatus:[NSString stringWithFormat:@"正在安装 %@，应用会自动重启…", self.downloadedVersion]];
+    NSString *payloadDir = [newAppPath stringByDeletingLastPathComponent];
     NSString *script = @"#!/bin/bash\n"
+                       @"set -u\n"
                        @"TARGET=\"$1\"\n"
                        @"NEW=\"$2\"\n"
                        @"PID=\"$3\"\n"
+                       @"PAYLOAD_DIR=\"$4\"\n"
+                       @"STAGE=\"${TARGET}.new-update\"\n"
+                       @"BACKUP=\"${TARGET}.old-update\"\n"
                        @"sleep 0.8\n"
                        @"while kill -0 \"$PID\" 2>/dev/null; do sleep 0.3; done\n"
-                       @"rm -rf \"$TARGET\"\n"
-                       @"/usr/bin/ditto \"$NEW\" \"$TARGET\"\n"
-                       @"/usr/bin/xattr -dr com.apple.quarantine \"$TARGET\" 2>/dev/null\n"
-                       @"if [ -z \"$CDRIPPER_NO_RELAUNCH\" ]; then /usr/bin/open \"$TARGET\"; fi\n";
+                       @"chmod -R u+w \"$NEW\" 2>/dev/null || true\n"
+                       @"rm -rf \"$STAGE\" \"$BACKUP\"\n"
+                       @"if ! /usr/bin/ditto \"$NEW\" \"$STAGE\"; then exit 1; fi\n"
+                       @"/usr/bin/xattr -dr com.apple.quarantine \"$STAGE\" 2>/dev/null || true\n"
+                       @"if [ -d \"$TARGET\" ]; then chmod -R u+w \"$TARGET\" 2>/dev/null || true; mv \"$TARGET\" \"$BACKUP\" || exit 1; fi\n"
+                       @"if mv \"$STAGE\" \"$TARGET\"; then rm -rf \"$BACKUP\"; else [ -d \"$BACKUP\" ] && mv \"$BACKUP\" \"$TARGET\"; exit 1; fi\n"
+                       @"if [ -n \"$PAYLOAD_DIR\" ] && [[ \"$PAYLOAD_DIR\" == *cdripper-extract-* ]]; then rm -rf \"$PAYLOAD_DIR\"; fi\n"
+                       @"rm -f \"$0\"\n"
+                       @"if [ -z \"${CDRIPPER_NO_RELAUNCH:-}\" ]; then /usr/bin/open \"$TARGET\"; fi\n";
     NSString *scriptPath = [NSTemporaryDirectory() stringByAppendingPathComponent:
                             [NSString stringWithFormat:@"cdripper-install-%@.sh", NSUUID.UUID.UUIDString]];
     NSError *error = nil;
@@ -384,7 +460,7 @@ didFinishDownloadingToURL:(NSURL *)location {
     NSTask *task = [[NSTask alloc] init];
     task.launchPath = @"/bin/bash";
     task.arguments = @[scriptPath, target, newAppPath,
-                       [NSString stringWithFormat:@"%d", getpid()]];
+                       [NSString stringWithFormat:@"%d", getpid()], payloadDir];
     @try {
         [task launch];
     } @catch (NSException *exception) {
@@ -440,10 +516,10 @@ didFinishDownloadingToURL:(NSURL *)location {
         NSString *value = [NSString stringWithUTF8String:forced];
         return [value.lowercaseString containsString:@"arm"] ? @"arm64" : @"x86_64";
     }
-    int value = 0;
-    size_t size = sizeof(value);
-    if (sysctlbyname("hw.optional.arm64", &value, &size, NULL, 0) == 0 && value == 1) {
-        return @"arm64";
+    struct utsname info;
+    if (uname(&info) == 0) {
+        NSString *machine = [NSString stringWithUTF8String:info.machine];
+        if ([machine isEqualToString:@"arm64"]) return @"arm64";
     }
     return @"x86_64";
 }
