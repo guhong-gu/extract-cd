@@ -38,6 +38,7 @@ final class UpdateManager: ObservableObject {
 
     private let session: URLSession
     private var downloadTask: URLSessionDownloadTask?
+    private var downloadAttempts = 0
 
     init(versionOverride: String? = nil) {
         let defaults = UserDefaults.standard
@@ -50,7 +51,8 @@ final class UpdateManager: ObservableObject {
             ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.2.0")
 
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 600
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: configuration)
     }
@@ -184,7 +186,13 @@ final class UpdateManager: ObservableObject {
 
         isInstalling = true
         downloadProgress = 0
+        downloadAttempts = 0
         status = "正在下载 \(info.version)…"
+        startDownload(info, url: downloadURL)
+    }
+
+    private func startDownload(_ info: UpdateInfo, url downloadURL: URL) {
+        status = downloadAttempts > 0 ? "下载超时，正在重试 \(info.version)…" : "正在下载 \(info.version)…"
 
         var request = URLRequest(url: downloadURL)
         request.timeoutInterval = 120
@@ -199,10 +207,18 @@ final class UpdateManager: ObservableObject {
             }
             guard let temporaryURL, error == nil else {
                 DispatchQueue.main.async {
-                    self.isInstalling = false
-                    self.downloadProgress = 0
                     self.progressObservation?.invalidate()
                     self.progressObservation = nil
+                    self.downloadProgress = 0
+                    let ns = error as NSError?
+                    if let ns, (ns.domain == NSURLErrorDomain &&
+                                [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost].contains(ns.code)),
+                       self.downloadAttempts < 1 {
+                        self.downloadAttempts += 1
+                        self.startDownload(info, url: downloadURL)
+                        return
+                    }
+                    self.isInstalling = false
                     self.status = "下载失败：\(error?.localizedDescription ?? "未知错误")"
                 }
                 return

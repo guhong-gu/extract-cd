@@ -6,6 +6,7 @@
 static NSString *const kCDUpdateRepository = @"guhong-gu/extract-cd";
 
 @interface CDUpdateManager () <NSURLSessionDownloadDelegate, NSURLSessionTaskDelegate>
+@property (nonatomic, strong) NSNumber *downloadRetries;
 @property (nonatomic, readwrite) NSString *status;
 @property (nonatomic, readwrite, getter=isChecking) BOOL checking;
 @property (nonatomic, readwrite, getter=isInstalling) BOOL installing;
@@ -43,7 +44,8 @@ static NSString *const kCDUpdateRepository = @"guhong-gu/extract-cd";
         _status = @"";
 
         NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        configuration.timeoutIntervalForRequest = 20;
+        configuration.timeoutIntervalForRequest = 60;
+        configuration.timeoutIntervalForResource = 600;
         _session = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil];
     }
     return self;
@@ -197,7 +199,12 @@ static NSString *const kCDUpdateRepository = @"guhong-gu/extract-cd";
     if ([delegate respondsToSelector:@selector(updateInstalling:)]) [delegate updateInstalling:YES];
 
     self.downloadedVersion = self.latestVersion;
-    self.downloadTask = [self.session downloadTaskWithURL:self.latestDownloadURL];
+    self.downloadRetries = @0;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:self.latestDownloadURL
+                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                    timeoutInterval:60];
+    [req setValue:[NSString stringWithFormat:@"ExtractCD/%@", self.currentVersion] forHTTPHeaderField:@"User-Agent"];
+    self.downloadTask = [self.session downloadTaskWithRequest:req];
     [self.downloadTask resume];
 }
 
@@ -233,6 +240,20 @@ didFinishDownloadingToURL:(NSURL *)location {
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     if (error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            self.downloadRetries = @((self.downloadRetries ? self.downloadRetries.integerValue : 0) + 1);
+            if (error.code == NSURLErrorTimedOut || error.code == NSURLErrorNetworkConnectionLost ||
+                error.code == NSURLErrorCannotConnectToHost) {
+                if (self.downloadRetries.integerValue <= 1 && self.latestDownloadURL) {
+                    [self setStatus:@"下载超时，正在重试…"];
+                    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:self.latestDownloadURL
+                                                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                                                    timeoutInterval:60];
+                    [req setValue:[NSString stringWithFormat:@"ExtractCD/%@", self.currentVersion] forHTTPHeaderField:@"User-Agent"];
+                    self.downloadTask = [self.session downloadTaskWithRequest:req];
+                    [self.downloadTask resume];
+                    return;
+                }
+            }
             [self failInstall:[NSString stringWithFormat:@"下载失败：%@", error.localizedDescription]];
         });
         return;

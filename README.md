@@ -21,8 +21,8 @@
 
 | 芯片 | 系统版本 | 安装包 | 界面 |
 | --- | --- | --- | --- |
-| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.12.1-arm64.dmg` | SwiftUI |
-| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.12.1-x86_64.dmg` | AppKit（Objective-C） |
+| Apple Silicon（M1–M4） | macOS 11 Big Sur 及以上 | `ExtractCD-1.12.2-arm64.dmg` | SwiftUI |
+| Intel（2012 年及以后，支持 10.11 的机型） | macOS 10.11 El Capitan 及以上 | `ExtractCD-1.12.2-x86_64.dmg` | AppKit（Objective-C） |
 | Intel | macOS 10.10 及更早 | ❌ | — |
 
 两个包是**两个独立的 App**：ARM 版用 SwiftUI，Intel 版用 Objective-C + AppKit 重写，
@@ -105,8 +105,8 @@ brew uninstall --cask extract-cd
 
 | 芯片 | 安装包 |
 | --- | --- |
-| Apple Silicon（M1–M4） | `ExtractCD-1.12.1-arm64.dmg` |
-| Intel | `ExtractCD-1.12.1-x86_64.dmg` |
+| Apple Silicon（M1–M4） | `ExtractCD-1.12.2-arm64.dmg` |
+| Intel | `ExtractCD-1.12.2-x86_64.dmg` |
 
 打开 DMG，把 `Extract CD.app` 拖入 `Applications`，文件夹底部附有一份 `首次打开必读.txt`。
 
